@@ -393,7 +393,9 @@ declare global {
         /** Map of placed buildings keyed by stringified building ID. */
         buildings: Record<string, TrafficityBuildingRecord>;
         /** Map of active resident vehicles keyed by resident ID. */
-        residents: Record<string, unknown>;
+        residents: Record<string, TrafficityResidentRecord>;
+        /** Cumulative completed round trips in this city. */
+        completedJourneyCount?: number;
         /** Map of road lane sections keyed by section ID. */
         laneSections: Record<string, { id?: number | string; points?: { coords?: unknown; withoutLocks?: () => unknown }; [key: string]: unknown }>;
         /** Map of road junctions keyed by junction ID. */
@@ -406,6 +408,89 @@ declare global {
         pollutionGrid?: TrafficityPollutionGrid;
         /** SharedArrayBuffer resident metadata store. */
         parallelResidentMetadata?: unknown;
+    }
+
+    /** Logical journey category filter or classification (`"commercial"`, `"industrial"`, `"acrossMap"`, `"goodsDelivery"`, or resource slugs like `"food"`, `"copper"`, `"iron"`, `"steel"`, `"cpg"`). */
+    type TrafficityJourneyFilter =
+        | "commercial"
+        | "shop"
+        | "industrial"
+        | "workplace"
+        | "office"
+        | "acrossMap"
+        | "goodsDelivery"
+        | "goods"
+        | "food"
+        | "copper"
+        | "iron"
+        | "steel"
+        | "cpg"
+        | (string & {});
+
+    /** A resident vehicle/commuter entry in `saveState.residents`. */
+    interface TrafficityResidentRecord {
+        /** Unique resident / vehicle ID. */
+        residentId: number;
+        /** Home building ID. */
+        homeBuildingId: number;
+        /** Vehicle class (`"car"`, `"truck"`, or `"van"`). */
+        vehicleType?: "car" | "truck" | "van" | string;
+        /** Resource carried by trucks/vans, if any. */
+        resourceType?: "food" | "copper" | "iron" | "steel" | "cpg" | null;
+        /** Last journey type numeric code (`0..3`). */
+        lastResidentialJourneyType?: number | null;
+    }
+
+    /** Outbound or return leg timing record inside a `TrafficityJourneyTrace`. */
+    interface TrafficityJourneyLeg {
+        /** Simulation timestamp when the leg started. */
+        startTimestamp: number;
+        /** Simulation timestamp when the leg ended. */
+        endTimestamp: number;
+        /** Accumulated traffic jam penalty seconds on this leg. */
+        jamTimePenaltySeconds: number;
+    }
+
+    /** Round-trip timing trace stored on active and completed building journeys. */
+    interface TrafficityJourneyTrace {
+        /** Resident car ID executing this journey. */
+        residentCarId: number;
+        /** Numeric journey type (`0` commercial, `1` industrial, `2` acrossMap, `3` goodsDelivery). */
+        journeyType: number;
+        /** Expected round-trip target time in seconds. */
+        targetTimeSeconds: number;
+        /** Outbound leg metrics. */
+        out: TrafficityJourneyLeg;
+        /** Return leg metrics. */
+        return: TrafficityJourneyLeg;
+    }
+
+    /** Normalized journey descriptor returned by `game.getAllJourneys()` and `game.onJourneyComplete()`. */
+    interface TrafficityJourneyInfo {
+        /** Home/origin building ID. */
+        buildingId: number;
+        /** Home/origin building definition slug. */
+        buildingType: string;
+        /** Resident / vehicle ID. */
+        residentCarId: number;
+        /** Vehicle class (`"car"`, `"truck"`, or `"van"`), or `null` if unknown. */
+        vehicleType: string | null;
+        /** Resource type for goods deliveries (`"food"`, `"copper"`, `"iron"`, `"steel"`, `"cpg"`), or `null`. */
+        resourceType: string | null;
+        /** Numeric journey type (`0..3`). */
+        journeyType: number;
+        /** Human-readable journey category (`"commercial"`, `"industrial"`, `"acrossMap"`, `"goodsDelivery"`, or `"unknown"`). */
+        journeyCategory: "commercial" | "industrial" | "acrossMap" | "goodsDelivery" | "unknown";
+        /** Whether the journey is currently in progress or completed. */
+        status: "active" | "completed";
+        /** Expected target round-trip duration in seconds. */
+        targetTimeSeconds: number;
+        /** Actual round-trip driving time in seconds (when computable). */
+        roundTripSeconds: number | null;
+        /** Journey satisfaction (`0..1`) or `null` if unavailable. */
+        satisfaction: number | null;
+        /** Underlying raw journey trace object. */
+        trace: TrafficityJourneyTrace;
     }
 
     /** Top-level Trafficity renderer & simulation coordinator state. */
@@ -565,6 +650,22 @@ declare global {
         PIXI_TEXTURE: { Texture: new (opts?: Record<string, unknown>) => Record<string, unknown> };
         PIXI_CANVAS_SOURCE: { CanvasSource: new (opts: { resource: HTMLCanvasElement }) => Record<string, unknown> };
         REACT_JSX: { jsx(type: unknown, props: Record<string, unknown>, key?: unknown): { props?: Record<string, unknown> }; jsxs(type: unknown, props: Record<string, unknown>, key?: unknown): { props?: Record<string, unknown> }; Fragment: symbol };
+        /** Theme & dark mode helpers (`dD8nW`). */
+        THEME: { getIsDarkMode(): boolean; setIsDarkMode(enabled: boolean): void; onIsDarkModeChange(handler: () => void): () => void; getSelectedAccentColorHex(): string };
+        /** Journey trace history helpers (`dDz4x`). */
+        JOURNEY_TRACE_HISTORY: { appendBuildingJourneyTraceHistory(building: TrafficityBuildingRecord, trace: TrafficityJourneyTrace): void };
+        /** Journey timing & satisfaction helpers (`dARG3`). */
+        JOURNEY_METRICS: {
+            getJourneyRoundTripDrivingTime?(trace: TrafficityJourneyTrace): number;
+            computeJourneySatisfaction?(trace: TrafficityJourneyTrace): number | null;
+        };
+        /** Journey timing & type constants (`9M4sb`). */
+        JOURNEY_CONSTANTS: {
+            JOURNEY_TYPE_NEARBY_COMMERCIAL: number;
+            JOURNEY_TYPE_NEARBY_INDUSTRIAL: number;
+            JOURNEY_TYPE_ACROSS_MAP: number;
+            JOURNEY_TYPE_GOODS_DELIVERY: number;
+        };
     }
 
     /** Official human-readable Trafficity module keys mapped in `TrafficityMods.game.MODULES`. */
@@ -705,8 +806,52 @@ declare global {
         /** Return the live game state object when a city is active. */
         getGameState(): TrafficityGameState | null;
 
+        /** Return whether Trafficity's dark mode theme (`html.dark-mode`) is currently active. */
+        isDarkMode(): boolean;
+
+        /** Subscribe to Trafficity light/dark theme changes. Returns an unsubscribe function. */
+        onThemeChange(handler: (isDark: boolean) => void): () => void;
+
         /** Redraw the pollution overlay bitmap from `saveState.pollutionGrid` immediately if active. */
         refreshPollutionOverlay(): void;
+
+        /** Return current city money balance, or `null` if no city is loaded. */
+        getMoney(): number | null;
+
+        /** Add (or subtract) `amount` from city money. Respects unlimited-money difficulty unless `{ force: true }`. Returns updated balance or `null`. */
+        addMoney(amount: number, options?: { force?: boolean }): number | null;
+
+        /** Resolve the vehicle class (`"car"`, `"truck"`, `"van"`, etc.) for a journey, trace, resident record, or resident ID. */
+        getJourneyCarType(journeyOrResident: TrafficityJourneyInfo | TrafficityJourneyTrace | TrafficityResidentRecord | number | null | undefined): string | null;
+
+        /** Query active and/or completed journeys across all buildings, optionally filtered by journey/resource/vehicle type or options object. */
+        getAllJourneys(
+            filter?:
+                | TrafficityJourneyFilter
+                | {
+                    type?: TrafficityJourneyFilter;
+                    status?: "active" | "completed" | "all";
+                    vehicleType?: string;
+                    resourceType?: string;
+                    buildingId?: number;
+                },
+        ): TrafficityJourneyInfo[];
+
+        /** Subscribe to completed round-trip journeys (`appendBuildingJourneyTraceHistory`). Returns an unsubscribe function. */
+        onJourneyComplete(
+            handler: (event: {
+                building: TrafficityBuildingRecord;
+                buildingDefinition: TrafficityBuildingDefinition | null;
+                resident: TrafficityResidentRecord | null;
+                vehicleType: string | null;
+                resourceType: string | null;
+                journeyCategory: "commercial" | "industrial" | "acrossMap" | "goodsDelivery" | "unknown";
+                journeyTrace: TrafficityJourneyTrace;
+                roundTripSeconds: number | null;
+                satisfaction: number | null;
+                saveState: TrafficitySaveState;
+            }) => void,
+        ): () => void;
 
         /** Create a fresh PixiJS `Graphics` object for world-space overlays. */
         createGraphics(): TrafficityPixiGraphics | null;

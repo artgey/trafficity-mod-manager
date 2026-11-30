@@ -1,6 +1,6 @@
 # Trafficity Game Keybindings & Input System
 
-Extracted from `dist/Router.520f1c86.js` inside `resources/app.asar`.
+Extracted from `dist/Router.0a35584b.js` (`trafficity@1.0.0+fac0c09939`) inside `resources/app.asar`.
 
 ## Configurable Actions (`KEY_BINDING_ACTIONS` & `DEFAULT_KEY_BINDINGS`)
 
@@ -24,8 +24,10 @@ Extracted from `dist/Router.520f1c86.js` inside `resources/app.asar`.
 
 | Key / Combo | Behavior |
 | --- | --- |
-| `Escape` | Cancel / close / deselect (`"Escape" === e.key`) |
+| `Escape` | Cancel / close / deselect (`"Escape" === e.key`): exits `unlock tiles` mode → exits pollution/noise `viewMode` → closes overlays menu → toggles pause/ESC menu |
 | `Ctrl+Z` / `Cmd+Z` (`eK(e)`) | Undo (`undoLastPlayerAction`) |
+| `Enter` | Confirm save name in Save Game dialog (when non-empty and not composing IME) |
+| `Tab` x10 (in New Game / Load Game) | Toggle hidden dev-saves / debug seed mode |
 | `i` | Debug: log nearest `VoronoiCorner` |
 | `.` | Debug: lane creation / delete highlight / resident car dump |
 | `l` | Debug: log route node neighbours |
@@ -33,6 +35,8 @@ Extracted from `dist/Router.520f1c86.js` inside `resources/app.asar`.
 | `j` | Debug: set `pathFindingStartPoint` |
 | `b` | Debug: road placement debug (in road placement mode) |
 | `Ctrl+Shift+J` x5 (within 1500 ms) | Open Chromium DevTools (`electron/main.js`) |
+
+> **Note on `g` (Grid mode):** Trafficity does **not** have a native `"g"` keybinding in `Router.*.js`. When `toolbelt-hotkeys-mod` is enabled, it binds `g` (via `gridMode` in `settings.toml`, defaulting to `"g"` if empty) to press the Grid toolbar button.
 
 ## How Trafficity Matches Keys
 

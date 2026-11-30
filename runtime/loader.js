@@ -25,6 +25,8 @@
     const mouseBindings = [];
     /** @type {Map<string, unknown>} */
     const services = new Map();
+    /** Latest Trafficity game build (`dist/error-reporting.json` `release`) verified against this loader. */
+    const TESTED_GAME_RELEASE = "trafficity@1.0.0+77f3b25c56";
     /** @type {{ modsDir: string, mods: TrafficityCatalogMod[], gameRelease?: string | null }} */
     let catalog = { modsDir: "", mods: [] };
     /** @type {Map<string, string>} */
@@ -278,6 +280,12 @@
             return;
         }
 
+        if (typeof document !== "undefined" && document.getElementById("tmod-version-mismatch-notice")) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+
         if (event.type === "keydown" && event.code === "F9" && !event.repeat) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -342,10 +350,13 @@
     const buildingViewPanelProviders = new Set();
     /** @type {Set<(pollutionGrid: TrafficityPollutionGrid, context: { saveState: TrafficitySaveState, cellSize: number, getBuildingDefinition: (type: string) => TrafficityBuildingDefinition | null }) => void>} */
     const pollutionDiffusionHandlers = new Set();
+    /** @type {Set<Parameters<TrafficityGameFacade["onJourneyComplete"]>[0]>} */
+    const journeyCompleteHandlers = new Set();
     let selectionRadiusHooked = false;
     let tooltipHooked = false;
     let buildingViewPanelHooked = false;
     let pollutionDiffusionHooked = false;
+    let journeyCompleteHooked = false;
 
     /**
      * Creates a composable multi-mod export hook manager so multiple mods can
@@ -643,6 +654,11 @@
         PIXI_TEXTURE: "bLlTJ",
         PIXI_CANVAS_SOURCE: "8xl7d",
         REACT_JSX: "ayMG0",
+        THEME: "dD8nW",
+        DIFFICULTY: "9colC",
+        JOURNEY_TRACE_HISTORY: "dDz4x",
+        JOURNEY_METRICS: "dARG3",
+        JOURNEY_CONSTANTS: "9M4sb",
     });
 
     /** Official map of Trafficity Parcel module IDs inside simulation Web Workers. */
@@ -1081,6 +1097,37 @@
             };
         },
         getGameState: () => g.__trafficityGameState || null,
+        isDarkMode: () => {
+            if (typeof document !== "undefined" && document.documentElement?.classList?.contains("dark-mode")) {
+                return true;
+            }
+            const themeMod = /** @type {{ getIsDarkMode?: () => boolean } | null} */ (game.requireModule("THEME"));
+            return Boolean(themeMod && typeof themeMod.getIsDarkMode === "function" && themeMod.getIsDarkMode());
+        },
+        onThemeChange: (handler) => {
+            if (typeof handler !== "function") return () => {};
+            let last = game.isDarkMode();
+            const notify = () => {
+                const next = game.isDarkMode();
+                if (next !== last) {
+                    last = next;
+                    try {
+                        handler(next);
+                    } catch (err) {
+                        console.error("[TrafficityMods] Error in game.onThemeChange handler:", err);
+                    }
+                }
+            };
+            /** @type {MutationObserver | null} */
+            let obs = null;
+            if (typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
+                obs = new MutationObserver(notify);
+                obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+            }
+            return () => {
+                if (obs) obs.disconnect();
+            };
+        },
         refreshPollutionOverlay: () => {
             const gs = /** @type {(TrafficityGameState & { pollutionOverlayBitmap?: { context: CanvasRenderingContext2D, imageData: ImageData, sprite: { texture: { source: { update(): void } } } } | null }) | null} */ (g.__trafficityGameState || null);
             const bmp = gs?.pollutionOverlayBitmap;
@@ -1102,6 +1149,174 @@
             }
             bmp.context.putImageData(bmp.imageData, 0, 0);
             bmp.sprite?.texture?.source?.update?.();
+        },
+        getMoney: () => {
+            const m = g.__trafficityGameState?.saveState?.money;
+            return typeof m === "number" ? m : null;
+        },
+        addMoney: (amount, options = {}) => {
+            const ss = g.__trafficityGameState?.saveState;
+            if (!ss || typeof ss.money !== "number" || !Number.isFinite(amount)) return null;
+            if (!options.force) {
+                const diffMod = /** @type {{ hasUnlimitedMoney?: (mode?: string) => boolean } | null} */ (game.requireModule("DIFFICULTY"));
+                if (diffMod && typeof diffMod.hasUnlimitedMoney === "function" && diffMod.hasUnlimitedMoney(ss.difficultyMode)) {
+                    return ss.money;
+                }
+            }
+            ss.money += amount;
+            g.__trafficityGameState?.requestUiRefresh?.();
+            return ss.money;
+        },
+        getJourneyCarType: (journeyOrResident) => {
+            if (journeyOrResident == null) return null;
+            if (typeof journeyOrResident === "object") {
+                if ("vehicleType" in journeyOrResident && typeof journeyOrResident.vehicleType === "string") {
+                    return journeyOrResident.vehicleType;
+                }
+                const carId = "residentCarId" in journeyOrResident
+                    ? journeyOrResident.residentCarId
+                    : ("residentId" in journeyOrResident ? journeyOrResident.residentId : null);
+                if (carId !== null && carId !== undefined) {
+                    const res = g.__trafficityGameState?.saveState?.residents?.[String(carId)];
+                    return typeof res?.vehicleType === "string" ? res.vehicleType : null;
+                }
+                return null;
+            }
+            const res = g.__trafficityGameState?.saveState?.residents?.[String(journeyOrResident)];
+            return typeof res?.vehicleType === "string" ? res.vehicleType : null;
+        },
+        getAllJourneys: (filter) => {
+            const ss = g.__trafficityGameState?.saveState;
+            if (!ss?.buildings) return [];
+            const opts = typeof filter === "string" ? { type: filter } : (filter || {});
+            const statusFilter = opts.status || "all";
+            const typeFilter = opts.type ? String(opts.type).toLowerCase() : "";
+            const metricsMod = /** @type {TrafficityModuleMap["JOURNEY_METRICS"] | null} */ (game.requireModule("JOURNEY_METRICS"));
+            /** @type {TrafficityJourneyInfo[]} */
+            const results = [];
+
+            /** @param {number} jt */
+            const toCategory = (jt) => {
+                if (jt === 0) return "commercial";
+                if (jt === 1) return "industrial";
+                if (jt === 2) return "acrossMap";
+                if (jt === 3) return "goodsDelivery";
+                return "unknown";
+            };
+
+            /**
+             * @param {TrafficityBuildingRecord} b
+             * @param {TrafficityJourneyTrace} trace
+             * @param {"active" | "completed"} status
+             */
+            const pushTrace = (b, trace, status) => {
+                if (!trace || typeof trace !== "object") return;
+                if (opts.buildingId !== undefined && b.id !== opts.buildingId) return;
+                const resident = ss.residents?.[String(trace.residentCarId)] || null;
+                const vehicleType = typeof resident?.vehicleType === "string" ? resident.vehicleType : null;
+                const resourceType = typeof resident?.resourceType === "string" ? resident.resourceType : null;
+                const journeyCategory = toCategory(trace.journeyType);
+
+                if (opts.vehicleType && vehicleType !== opts.vehicleType) return;
+                if (opts.resourceType && resourceType !== opts.resourceType) return;
+                if (typeFilter) {
+                    const catAlias =
+                        (typeFilter === "shop" && journeyCategory === "commercial") ||
+                        ((typeFilter === "workplace" || typeFilter === "office") && journeyCategory === "industrial") ||
+                        (typeFilter === "goods" && journeyCategory === "goodsDelivery") ||
+                        journeyCategory.toLowerCase() === typeFilter ||
+                        (resourceType && resourceType.toLowerCase() === typeFilter);
+                    if (!catAlias) return;
+                }
+
+                const roundTripSeconds = metricsMod && typeof metricsMod.getJourneyRoundTripDrivingTime === "function"
+                    ? metricsMod.getJourneyRoundTripDrivingTime(trace)
+                    : (trace.return?.endTimestamp > 0 && trace.out?.startTimestamp >= 0
+                        ? Math.max(0, trace.return.endTimestamp - trace.out.startTimestamp)
+                        : null);
+                const satisfaction = metricsMod && typeof metricsMod.computeJourneySatisfaction === "function"
+                    ? metricsMod.computeJourneySatisfaction(trace)
+                    : null;
+
+                results.push({
+                    buildingId: b.id,
+                    buildingType: b.type,
+                    residentCarId: trace.residentCarId,
+                    vehicleType,
+                    resourceType,
+                    journeyType: trace.journeyType,
+                    journeyCategory,
+                    status,
+                    targetTimeSeconds: trace.targetTimeSeconds ?? 0,
+                    roundTripSeconds,
+                    satisfaction,
+                    trace,
+                });
+            };
+
+            for (const b of Object.values(ss.buildings)) {
+                if (!b) continue;
+                const bRec = /** @type {TrafficityBuildingRecord & { activeJourneys?: TrafficityJourneyTrace[], journeyTraceHistory?: TrafficityJourneyTrace[] }} */ (b);
+                if (statusFilter === "all" || statusFilter === "active") {
+                    if (Array.isArray(bRec.activeJourneys)) {
+                        for (const t of bRec.activeJourneys) pushTrace(bRec, t, "active");
+                    }
+                }
+                if (statusFilter === "all" || statusFilter === "completed") {
+                    if (Array.isArray(bRec.journeyTraceHistory)) {
+                        for (const t of bRec.journeyTraceHistory) pushTrace(bRec, t, "completed");
+                    }
+                }
+            }
+            return results;
+        },
+        onJourneyComplete: (handler) => {
+            if (typeof handler !== "function") return () => {};
+            journeyCompleteHandlers.add(handler);
+            game.on("ready", () => {
+                if (journeyCompleteHooked) return;
+                const histMod = game.requireModule("JOURNEY_TRACE_HISTORY");
+                if (!histMod || typeof histMod.appendBuildingJourneyTraceHistory !== "function") return;
+                journeyCompleteHooked = true;
+                const origAppend = histMod.appendBuildingJourneyTraceHistory;
+                overrideExport(histMod, "appendBuildingJourneyTraceHistory", (/** @type {TrafficityBuildingRecord} */ building, /** @type {TrafficityJourneyTrace} */ journeyTrace) => {
+                    origAppend(building, journeyTrace);
+                    const ss = g.__trafficityGameState?.saveState;
+                    if (!ss || !building || !journeyTrace) return;
+                    const resident = ss.residents?.[String(journeyTrace.residentCarId)] || null;
+                    const vehicleType = typeof resident?.vehicleType === "string" ? resident.vehicleType : null;
+                    const resourceType = typeof resident?.resourceType === "string" ? resident.resourceType : null;
+                    const jt = journeyTrace.journeyType;
+                    const journeyCategory = jt === 0 ? "commercial" : jt === 1 ? "industrial" : jt === 2 ? "acrossMap" : jt === 3 ? "goodsDelivery" : "unknown";
+                    const metricsMod = game.requireModule("JOURNEY_METRICS");
+                    const roundTripSeconds = metricsMod && typeof metricsMod.getJourneyRoundTripDrivingTime === "function"
+                        ? metricsMod.getJourneyRoundTripDrivingTime(journeyTrace)
+                        : null;
+                    const satisfaction = metricsMod && typeof metricsMod.computeJourneySatisfaction === "function"
+                        ? metricsMod.computeJourneySatisfaction(journeyTrace)
+                        : null;
+                    const buildingDefinition = game.getBuildingDefinition(building.type);
+                    for (const fn of [...journeyCompleteHandlers]) {
+                        try {
+                            fn({
+                                building,
+                                buildingDefinition,
+                                resident,
+                                vehicleType,
+                                resourceType,
+                                journeyCategory,
+                                journeyTrace,
+                                roundTripSeconds,
+                                satisfaction,
+                                saveState: ss,
+                            });
+                        } catch (err) {
+                            console.error("[TrafficityMods] Error in game.onJourneyComplete handler:", err);
+                        }
+                    }
+                });
+            });
+            return () => journeyCompleteHandlers.delete(handler);
         },
         onPollutionDiffusion: (handler) => {
             if (typeof handler !== "function") return () => {};
@@ -1706,7 +1921,7 @@
 
     /** @type {TrafficityModsApi} */
     const api = {
-        version: "1.4.3",
+        version: "1.4.4",
         game,
         buildings: buildingsApi,
         extendGame: /** @type {TrafficityModsApi["extendGame"]} */ ((/** @type {Record<string, unknown>} */ methods) => {
@@ -1979,20 +2194,24 @@
             #tmod-pill { pointer-events: auto; position: fixed; right: 14px; bottom: 14px; background: rgba(18, 22, 30, 0.88); color: #f3f6fc; border: 1px solid rgba(255,255,255,0.16); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; backdrop-filter: blur(8px); box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
             #tmod-pill:hover { background: rgba(34, 42, 58, 0.96); }
             #tmod-drawer { pointer-events: auto; position: fixed; right: 14px; bottom: 52px; width: 380px; max-height: 72vh; background: rgba(18, 22, 30, 0.96); color: #f3f6fc; border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; display: none; flex-direction: column; overflow: hidden; box-shadow: 0 16px 40px rgba(0,0,0,0.55); backdrop-filter: blur(12px); }
-            .tmod-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+            .tmod-header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.1); }
             .tmod-header h3 { margin: 0; font-size: 14px; font-weight: 700; }
-            .tmod-actions { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+            .tmod-actions { flex-shrink: 0; display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); }
             .tmod-btn { background: rgba(255,255,255,0.1); color: #f3f6fc; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
             .tmod-btn:hover { background: rgba(255,255,255,0.18); }
             .tmod-btn-primary { background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
             .tmod-btn-primary:hover { background: #2563eb; }
-            #tmod-restart-banner { display: none; align-items: center; justify-content: space-between; padding: 8px 14px; background: rgba(245, 158, 11, 0.18); border-bottom: 1px solid rgba(245, 158, 11, 0.35); font-size: 12px; color: #fde68a; }
-            #tmod-path-banner { display: none; flex-direction: column; gap: 6px; padding: 8px 14px; background: rgba(59, 130, 246, 0.14); border-bottom: 1px solid rgba(59, 130, 246, 0.3); font-size: 11px; color: #dbeafe; }
+            #tmod-restart-banner { flex-shrink: 0; display: none; align-items: center; justify-content: space-between; padding: 8px 14px; background: rgba(245, 158, 11, 0.18); border-bottom: 1px solid rgba(245, 158, 11, 0.35); font-size: 12px; color: #fde68a; }
+            #tmod-path-banner { flex-shrink: 0; display: none; flex-direction: column; gap: 6px; padding: 8px 14px; background: rgba(59, 130, 246, 0.14); border-bottom: 1px solid rgba(59, 130, 246, 0.3); font-size: 11px; color: #dbeafe; }
             #tmod-path-banner code { background: rgba(0,0,0,0.35); padding: 3px 6px; border-radius: 4px; word-break: break-all; user-select: text; }
-            #tmod-list { overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+            #tmod-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+            #tmod-list::-webkit-scrollbar { width: 8px; }
+            #tmod-list::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); border-radius: 4px; }
+            #tmod-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.24); border-radius: 4px; }
+            #tmod-list::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.38); }
             .tmod-empty { font-size: 12px; color: #94a3b8; line-height: 1.5; }
             .tmod-empty code { background: rgba(255,255,255,0.08); padding: 1px 4px; border-radius: 4px; word-break: break-all; }
-            .tmod-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); }
+            .tmod-item { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); }
             .tmod-item.tmod-error { border-color: rgba(239, 68, 68, 0.5); }
             .tmod-item-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
             .tmod-ver, .tmod-author { font-size: 11px; color: #94a3b8; }
@@ -2088,6 +2307,147 @@
         root.querySelector("#tmod-reload-banner")?.addEventListener("click", doReload);
 
         renderManager();
+        maybeShowGameVersionNotice();
+    };
+
+    const maybeShowGameVersionNotice = () => {
+        const running = typeof catalog.gameRelease === "string" ? catalog.gameRelease.trim() : "";
+        if (!running || running === TESTED_GAME_RELEASE) return;
+        if (!document.body || document.getElementById("tmod-version-mismatch-notice")) return;
+
+        const dismissKey = `tmod-dismissed-game-release:${running}`;
+        try {
+            if (typeof localStorage !== "undefined" && localStorage.getItem(dismissKey) === "1") {
+                return;
+            }
+        } catch {
+            // Ignore storage access errors
+        }
+
+        if (!document.getElementById("tmod-vmn-style")) {
+            const st = document.createElement("style");
+            st.id = "tmod-vmn-style";
+            st.textContent = `
+                #tmod-version-mismatch-notice {
+                    --vmn-bg: #eab808;
+                    --vmn-fg: #0b0b0b;
+                    --vmn-fg-muted: rgba(11, 11, 11, 0.82);
+                    --vmn-border: #0b0b0b;
+                    --vmn-btn-bg: #0b0b0b;
+                    --vmn-btn-fg: #eab808;
+                    --vmn-modal-bg: #111111;
+                    --vmn-modal-fg: #fef9c3;
+                    position: fixed;
+                    inset: 0;
+                    z-index: 2147483647;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    background: var(--vmn-bg);
+                    color: var(--vmn-fg);
+                    font-family: var(--font-family, "Lexend", "Geologica", sans-serif);
+                    border-radius: 0;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                }
+                html.dark-mode #tmod-version-mismatch-notice {
+                    --vmn-bg: #4e3f07;
+                    --vmn-fg: #fef9c3;
+                    --vmn-fg-muted: rgba(254, 249, 195, 0.84);
+                    --vmn-border: #fef08a;
+                    --vmn-btn-bg: #fef08a;
+                    --vmn-btn-fg: #1a1503;
+                    --vmn-modal-bg: #231c03;
+                    --vmn-modal-fg: #fef9c3;
+                }
+                #tmod-version-mismatch-notice button {
+                    font-family: var(--font-family, "Lexend", "Geologica", sans-serif);
+                    border-radius: 0;
+                }
+            `;
+            document.head.appendChild(st);
+        }
+
+        const overlay = document.createElement("div");
+        overlay.id = "tmod-version-mismatch-notice";
+        isolateUiElement(overlay);
+        overlay.innerHTML = `
+            <div style="position:fixed;top:28px;right:36px;text-align:right;font-size:18px;line-height:1.45;border-right:4px solid var(--vmn-border);padding-right:16px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;">
+                <div style="font-weight:800;letter-spacing:0.06em;text-transform:uppercase;font-size:14px;color:var(--vmn-fg-muted);">VERSION MISMATCH</div>
+                <div>RUNNING: <strong id="tmod-vmn-running"></strong></div>
+                <div>VERIFIED: <strong id="tmod-vmn-tested"></strong></div>
+            </div>
+            <div style="width:45vw;min-width:620px;max-width:960px;height:55vh;min-height:440px;transform:translate(-2vw,-2vh);display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;box-sizing:border-box;">
+                <div>
+                    <h1 style="margin:0 0 24px 0;font-size:72px;line-height:0.95;font-weight:700;letter-spacing:-0.03em;color:var(--vmn-fg);border-radius:0;">
+                        Modloader Version Mismatch
+                    </h1>
+                    <p style="margin:0;font-size:21px;line-height:1.5;max-width:680px;color:var(--vmn-fg-muted);font-weight:400;">
+                        Trafficity is running a game update that this modloader patch was not verified for.
+                        Mods may behave unexpectedly, break UI panels, or fail to load until the modloader is updated for this game build.
+                        Check for a Trafficity Mod Manager update or restore vanilla if you run into issues.
+                    </p>
+                </div>
+                <div style="align-self:flex-end;display:flex;gap:16px;align-items:center;margin-top:28px;">
+                    <button type="button" id="tmod-vmn-close-game" style="background:transparent;color:var(--vmn-fg);border:3px solid var(--vmn-border);padding:14px 26px;font-size:32px;font-weight:700;letter-spacing:-0.02em;cursor:pointer;line-height:1.05;">
+                        Close Game
+                    </button>
+                    <button type="button" id="tmod-vmn-continue" style="background:var(--vmn-btn-bg);color:var(--vmn-btn-fg);border:3px solid var(--vmn-border);padding:14px 28px;font-size:36px;font-weight:700;letter-spacing:-0.02em;cursor:pointer;line-height:1.05;">
+                        Continue Anyway
+                    </button>
+                </div>
+            </div>
+            <div id="tmod-vmn-confirm" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.72);align-items:center;justify-content:center;z-index:2;">
+                <div style="background:var(--vmn-modal-bg);color:var(--vmn-modal-fg);border:3px solid var(--vmn-border);border-radius:0;padding:32px 36px;max-width:540px;width:90%;box-sizing:border-box;">
+                    <div style="font-size:34px;font-weight:700;letter-spacing:-0.02em;margin-bottom:12px;">Continue on unverified build?</div>
+                    <p style="margin:0 0 22px 0;font-size:18px;line-height:1.45;color:rgba(254,249,195,0.85);">
+                        Some mods or hooks may misbehave until updated for this Trafficity version.
+                    </p>
+                    <label style="display:flex;align-items:center;gap:12px;font-size:18px;margin-bottom:28px;cursor:pointer;user-select:none;">
+                        <input type="checkbox" id="tmod-vmn-dont-show" style="width:22px;height:22px;accent-color:#eab808;border-radius:0;" />
+                        I'm sure, don't show again for this game build
+                    </label>
+                    <div style="display:flex;gap:12px;justify-content:flex-end;">
+                        <button type="button" id="tmod-vmn-confirm-cancel" style="background:transparent;color:var(--vmn-modal-fg);border:2px solid var(--vmn-modal-fg);padding:12px 22px;font-size:22px;font-weight:600;cursor:pointer;">
+                            Back
+                        </button>
+                        <button type="button" id="tmod-vmn-confirm-ok" style="background:#eab808;color:#0b0b0b;border:2px solid #eab808;padding:12px 26px;font-size:22px;font-weight:700;cursor:pointer;">
+                            Continue
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        const runEl = overlay.querySelector("#tmod-vmn-running");
+        const testedEl = overlay.querySelector("#tmod-vmn-tested");
+        if (runEl) runEl.textContent = running;
+        if (testedEl) testedEl.textContent = TESTED_GAME_RELEASE;
+
+        const confirmModal = /** @type {HTMLElement | null} */ (overlay.querySelector("#tmod-vmn-confirm"));
+
+        const dismiss = () => {
+            const cb = /** @type {HTMLInputElement | null} */ (overlay.querySelector("#tmod-vmn-dont-show"));
+            if (cb && cb.checked) {
+                try {
+                    if (typeof localStorage !== "undefined") localStorage.setItem(dismissKey, "1");
+                } catch {
+                    // Ignore storage access errors
+                }
+            }
+            overlay.remove();
+        };
+
+        overlay.querySelector("#tmod-vmn-continue")?.addEventListener("click", () => {
+            if (confirmModal) confirmModal.style.display = "flex";
+        });
+        overlay.querySelector("#tmod-vmn-confirm-cancel")?.addEventListener("click", () => {
+            if (confirmModal) confirmModal.style.display = "none";
+        });
+        overlay.querySelector("#tmod-vmn-confirm-ok")?.addEventListener("click", () => dismiss());
+        overlay.querySelector("#tmod-vmn-close-game")?.addEventListener("click", () => {
+            window.close();
+        });
+        document.body.appendChild(overlay);
     };
 
     if (document.readyState === "loading") {
