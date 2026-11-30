@@ -810,3 +810,147 @@ test("passive disk logger rotates sessions, writes crash snapshots, and readDisk
         await fsp.rm(tmp, { recursive: true, force: true });
     }
 });
+
+test("loader shows fullscreen game-version mismatch notice only when gameRelease differs from tested build", async () => {
+    const runWithRelease = async (gameRelease) => {
+        const elements = [];
+        const fakeEl = () => {
+            const el = {
+                id: "",
+                style: {},
+                innerHTML: "",
+                textContent: "",
+                checked: false,
+                removed: false,
+                attached: new Map(),
+                addEventListener(type, fn) { el.attached.set(type, fn); },
+                querySelector: () => fakeEl(),
+                querySelectorAll: () => [],
+                remove() { el.removed = true; },
+            };
+            elements.push(el);
+            return el;
+        };
+        globalThis.window = { addEventListener() {} };
+        globalThis.document = {
+            readyState: "complete",
+            head: { appendChild() {} },
+            body: { appendChild() {} },
+            getElementById: (id) => elements.find((e) => e.id === id) || null,
+            createElement: () => fakeEl(),
+        };
+        globalThis.XMLHttpRequest = class {
+            open() {}
+            send() {
+                this.status = 200;
+                this.responseText = JSON.stringify({ mods: [], modsDir: "/tmp/mods", gameRelease });
+            }
+        };
+        try {
+            await import(`../runtime/loader.js?vmn=${Date.now()}-${Math.random()}`);
+            return elements.find((e) => e.id === "tmod-version-mismatch-notice") || null;
+        } finally {
+            delete globalThis.window;
+            delete globalThis.document;
+            delete globalThis.XMLHttpRequest;
+        }
+    };
+
+    const mismatch = await runWithRelease("trafficity@1.0.0+futurebuild999");
+    assert.ok(mismatch, "Expected fullscreen notice for untested gameRelease");
+    assert.match(mismatch.innerHTML, /Modloader Version Mismatch/);
+
+    const matched = await runWithRelease("trafficity@1.0.0+77f3b25c56");
+    assert.equal(matched, null, "Expected no notice when gameRelease matches tested build");
+});
+
+test("loader getAllJourneys, getJourneyCarType, getMoney, addMoney, and onJourneyComplete work", async () => {
+    let appendedCalled = 0;
+    const histMod = {
+        appendBuildingJourneyTraceHistory(b, t) {
+            appendedCalled++;
+            b.journeyTraceHistory.push(t);
+        },
+    };
+    const fakeState = {
+        saveState: {
+            money: 250,
+            difficultyMode: "normal",
+            residents: {
+                1: { residentId: 1, homeBuildingId: 10, vehicleType: "car", resourceType: null },
+                2: { residentId: 2, homeBuildingId: 11, vehicleType: "truck", resourceType: "copper" },
+            },
+            buildings: {
+                10: {
+                    id: 10,
+                    type: "house",
+                    activeJourneys: [
+                        { residentCarId: 1, journeyType: 0, targetTimeSeconds: 110, out: { startTimestamp: 10, endTimestamp: 20, jamTimePenaltySeconds: 0 }, return: { startTimestamp: 25, endTimestamp: 0, jamTimePenaltySeconds: 0 } },
+                    ],
+                    journeyTraceHistory: [],
+                },
+                11: {
+                    id: 11,
+                    type: "copper-mine",
+                    activeJourneys: [],
+                    journeyTraceHistory: [
+                        { residentCarId: 2, journeyType: 3, targetTimeSeconds: 60, out: { startTimestamp: 10, endTimestamp: 30, jamTimePenaltySeconds: 0 }, return: { startTimestamp: 35, endTimestamp: 55, jamTimePenaltySeconds: 0 } },
+                    ],
+                },
+            },
+        },
+        requestUiRefresh() {},
+    };
+    globalThis.window = { addEventListener() {} };
+    globalThis.document = {
+        readyState: "loading",
+        head: { appendChild() {} },
+        body: { appendChild() {} },
+        getElementById: () => null,
+        createElement: () => ({ id: "", style: {}, innerHTML: "", addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] }),
+    };
+    globalThis.XMLHttpRequest = class {
+        open() {}
+        send() {
+            this.status = 200;
+            this.responseText = JSON.stringify({ mods: [], modsDir: "/tmp/mods" });
+        }
+    };
+    globalThis.__trafficityGameState = fakeState;
+    globalThis.__trafficityUndoModule = {};
+    globalThis.__trafficityRouterRequire = (id) => (id === "dDz4x" ? histMod : null);
+
+    try {
+        await import(`../runtime/loader.js?journeys=${Date.now()}`);
+        const game = globalThis.window.TrafficityMods.game;
+
+        assert.equal(game.getMoney(), 250);
+        assert.equal(game.addMoney(50), 300);
+        assert.equal(game.getJourneyCarType(1), "car");
+        assert.equal(game.getJourneyCarType(2), "truck");
+
+        assert.equal(game.getAllJourneys().length, 2);
+        assert.equal(game.getAllJourneys("shop").length, 1);
+        assert.equal(game.getAllJourneys("copper").length, 1);
+        assert.equal(game.getAllJourneys({ status: "completed" }).length, 1);
+
+        let completedEvent = null;
+        const unsub = game.onJourneyComplete((ev) => { completedEvent = ev; });
+        await new Promise((r) => setTimeout(r, 10));
+
+        const newTrace = { residentCarId: 2, journeyType: 3, targetTimeSeconds: 60, out: { startTimestamp: 60, endTimestamp: 80, jamTimePenaltySeconds: 0 }, return: { startTimestamp: 85, endTimestamp: 105, jamTimePenaltySeconds: 0 } };
+        histMod.appendBuildingJourneyTraceHistory(fakeState.saveState.buildings[11], newTrace);
+        assert.equal(appendedCalled, 1);
+        assert.equal(completedEvent.vehicleType, "truck");
+        assert.equal(completedEvent.resourceType, "copper");
+        assert.equal(completedEvent.journeyCategory, "goodsDelivery");
+        unsub();
+    } finally {
+        delete globalThis.__trafficityGameState;
+        delete globalThis.__trafficityUndoModule;
+        delete globalThis.__trafficityRouterRequire;
+        delete globalThis.window;
+        delete globalThis.document;
+        delete globalThis.XMLHttpRequest;
+    }
+});

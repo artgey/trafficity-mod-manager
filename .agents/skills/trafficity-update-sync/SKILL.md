@@ -29,7 +29,11 @@ import("./src/patch.mjs").then(({ resolveDefaultAsarPath, inspectAsarStatus }) =
 
 ## 2. Diff Against `app.asar.bak` (What Changed in the Game)
 
-If `app.asar.bak` exists from the previous game version, compare added/removed files, `electron/*.js` changes, and Parcel module diffs in `dist/Router.*.js`:
+If `app.asar.bak` exists from the previous game version, compare added/removed files, `electron/*.js` changes, and Parcel module diffs in `dist/Router.*.js` (and run `npm run diff-update` for pretty-printed, line-by-line JS diffs of every changed module):
+
+```bash
+npm run diff-update
+```
 
 ```bash
 node -e '
@@ -102,5 +106,7 @@ Ensure:
 
 ## 6. Sync Documentation
 
-1. Append the new build entry under **Parcel Update History & Resilience** in `AGENTS.md` (release string, `Router.*.js` hash, notable new/changed modules, hook & module-ID verification status).
-2. If any public APIs, keybindings, or example mods changed, sync `MODDING.md`, `GAME_BINDINGS.md`, `docs/api.html`, and `types/trafficity-mods.d.ts`.
+1. Update `TESTED_GAME_RELEASE` in `runtime/loader.js` (and its matching test assertion in `test/mod-manager.test.mjs`) to the newly verified `gameRelease` string so the fullscreen version-mismatch notice stays accurate.
+2. Regenerate the readable module catalog (`npm run catalog-modules` → `docs/internals/module-catalog.md`).
+3. Append the new build entry under **Parcel Update History & Resilience** in `AGENTS.md` (release string, `Router.*.js` hash, notable new/changed modules, hook & module-ID verification status).
+4. If any public APIs, keybindings, or example mods changed, sync `MODDING.md`, `GAME_BINDINGS.md`, `docs/api.html`, and `types/trafficity-mods.d.ts`.

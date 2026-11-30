@@ -6,6 +6,7 @@
 
 | File | Scope |
 | :--- | :--- |
+| [`module-catalog.md`](./module-catalog.md) | Auto-generated catalog of all non-vendor Trafficity game modules (`npm run catalog-modules`), grouped by domain with Parcel IDs, sizes, and exported symbols (plus `npm run diff-update` for pretty-printed line diffs across Steam updates). |
 | [`01-buildings-internals.md`](./01-buildings-internals.md) | Exhaustive dissection of Trafficity's building system: all 18 built-in building schemas, geometry & 2.5D extrusions, terrain/resource rules, scattered lookup tables, placement/deletion/undo/save lifecycle, toolbar quotas, PixiJS v8 world rendering, SVG/PNG UI previews, overlays, and isolated Web Workers. |
 | [`02-custom-building-prototype.mjs`](./02-custom-building-prototype.mjs) | Clean, standalone, extendable `CustomBuilding` + `BuildingRegistry` ES module prototype (not wired as an example mod) demonstrating main-thread + worker registration, procedural extrusions or PNG/SVG sprite rendering, quotas, and lifecycle hooks. |
 | [`02-custom-building-reference.md`](./02-custom-building-reference.md) | Detailed documentation for every `CustomBuilding` constructor option and property, exact valid enum values where constrained, Pixi/UI sprite behavior, lifecycle hooks (`onPlace`, `onDelete`, `onSelect`, etc.), and known engine caveats. |

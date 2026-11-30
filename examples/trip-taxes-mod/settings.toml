@@ -1,0 +1,91 @@
+# Trip Taxes & Travel Income configuration
+
+[base_payout]
+value = 3
+type = "number"
+min = 0
+max = 100
+label = "Base Payout ($)"
+description = "Base money earned per satisfied round-trip (~$5k-$10k/hr target)."
+
+[commercial_multiplier]
+value = 1.0
+type = "number"
+min = 0.0
+max = 10.0
+label = "Commercial / Shop Multiplier"
+description = "Multiplier applied to completed shopping trips."
+
+[industrial_multiplier]
+value = 1.15
+type = "number"
+min = 0.0
+max = 10.0
+label = "Industrial / Workplace Multiplier"
+description = "Multiplier applied to completed work commute trips."
+
+[across_map_multiplier]
+value = 1.05
+type = "number"
+min = 0.0
+max = 10.0
+label = "Across-Map Multiplier"
+description = "Multiplier applied to random across-map round trips."
+
+[goods_multiplier]
+value = 1.25
+type = "number"
+min = 0.0
+max = 10.0
+label = "Goods Delivery Multiplier"
+description = "Multiplier applied to completed freight/goods deliveries."
+
+[satisfaction_bonus]
+value = true
+type = "boolean"
+label = "Scale By Trip Satisfaction"
+description = "Scale satisfied trip payouts by satisfaction (0.75x to 1.25x)."
+
+[unsatisfied_threshold]
+value = 0.35
+type = "number"
+min = 0.0
+max = 0.9
+label = "Unsatisfied Penalty Threshold"
+description = "Trips finishing with satisfaction below this value lose money instead of earning."
+
+[unsatisfied_penalty]
+value = 5
+type = "number"
+min = 0
+max = 200
+label = "Unsatisfied Trip Penalty ($)"
+description = "Base money lost when a trip completes below the satisfaction threshold (scales up to 2x at 0%)."
+
+[unreachable_penalty]
+value = 10
+type = "number"
+min = 0
+max = 500
+label = "Unreachable Building Penalty ($)"
+description = "Money lost per unreachable building (0% target satisfaction) every check interval."
+
+[unreachable_interval_sec]
+value = 15
+type = "number"
+min = 5
+max = 120
+label = "Unreachable Check Interval (s)"
+description = "How often unreachable buildings are penalized while unpaused."
+
+[show_hud]
+value = true
+type = "boolean"
+label = "Show Income HUD"
+description = "Display a compact session tax & penalty counter overlay in-game."
+
+[skip_unlimited_mode]
+value = true
+type = "boolean"
+label = "Skip Unlimited Money Mode"
+description = "Avoid modifying funds when playing with unlimited money."

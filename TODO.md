@@ -1,0 +1,103 @@
+# Trafficity Mod Manager — TODO
+
+Separated into **User Requirements** (gameplay, mods, UX, and player-facing bugfixes) and **Technical Requirements** (modloader APIs, engine/worker plumbing, and engineering audits from [`ROADMAP.md`](ROADMAP.md)).
+
+---
+
+# Part A — User Requirements (Gameplay, Mods & UX)
+
+## 1. Player-Facing Bugfixes
+
+- [ ] **Reload Game — Binary / Symbol Screen** ([`05-reload-binary-screen.md`](docs/internals/05-reload-binary-screen.md))
+  - Relaunch Electron cleanly when `resources/app.asar` changed on disk while the game was open, instead of rendering stale ASAR offsets as garbled symbols.
+- [ ] **Redo Mod — Building Support** ([`06-redo-buildings.md`](docs/internals/06-redo-buildings.md))
+  - Make Redo work for building placement and deletion (`"buildings placed"` / `"buildings deleted"`), not just roads.
+- [ ] **Eco-Scrubber — Mitigation Model & Smooth Overlay** ([`07-pollution-propagation-scrubber.md`](docs/internals/07-pollution-propagation-scrubber.md))
+  - Mitigate pollution (`effective = Math.max(0, raw - scrubStrength)`) instead of acting as a hard sink ("sumidero"), so `low`/`medium` polluters are fully cleared while `high` polluters propagate excess `(high - ecoscrub)` outward as a low-pollution cloud.
+  - Confirm adjacent building air-quality satisfaction improves as expected.
+  - Replace blocky `80x80` cyan squares in the Pollution map view with a smooth circular/diverging mask (`red → light red → no color → light cyan → cyan`).
+- [ ] **Snap Perf Fix — Multilane-to-Multilane Road Lag** ([`08-multilane-road-lag.md`](docs/internals/08-multilane-road-lag.md))
+  - Eliminate remaining frame drops when connecting multilane roads to other multilane roads (not roundabout-exclusive).
+
+## 2. Planned Gameplay Features & Mods
+
+### Traffic & Roads
+- [ ] **Traffic Light Surgical Expansion** ([`09-traffic-lights-internals.md`](docs/internals/09-traffic-lights-internals.md), [`10-road-placement-constraints.md`](docs/internals/10-road-placement-constraints.md))
+  - Create manual, more complex signalized intersection layouts and custom phases beyond default placement constraints.
+- [ ] **Lane Typing**
+  - Restrict allowed turn directions per lane (left / straight / right / highway), especially for unsignalized junctions that currently lack turn-direction controls.
+- [ ] **Traffic Light Syncing**
+  - Synchronize phase offsets (green waves) across linked intersections.
+- [ ] **Real Highway Speeds**
+  - Distinct, realistic highway speeds integrated with lane typing.
+
+### Economy & Routing Tools
+- [x] **Round-Trip Taxes (Income)** *(Implemented in `examples/trip-taxes-mod` + `game.onJourneyComplete` / `game.getAllJourneys` / `game.getJourneyCarType` / `game.addMoney`)*
+  - Earn money when vehicles complete round trips.
+- [ ] **Round-Trip Visualization & Trip Simulator**
+  - Fix round-trip visualization so it displays **both** outbound and return legs (not only one way).
+  - Add an optional simulation mode to trigger a single round trip and focus/follow only that trip.
+- [ ] **Full Area Round-Trip Mapping & Diagnostics**
+  - Select an area of roads and map every valid/invalid way a car can traverse it.
+  - Flag invalid junctions, roundabout vs. sidelane preferences, and other routing behaviors.
+
+## 3. UX & Companion App Parity
+- [ ] **Modloader Auto-Updater (In-Game Passive Notice)**:
+  - *(Phase 1 & 2 done: `checksums.txt` in release CI, `src/updater.mjs --check`/`--apply`, and 1-click **Update Now** in Qt6 UI with `git pull` fallback.)*
+  - Add passive update notice in `F9` / version-mismatch screen reminding players to close the game and update via the Mod Manager.
+- [ ] **In-Game `F9` Drawer & Qt6 UI Parity**
+  - Add inline `settings.toml` editing in the `F9` drawer, clearer error feedback, keyboard accessibility, and responsive layout fixes across `ui/Main.qml` and the `F9` drawer.
+- [ ] **Accessibility & Visual Customization**
+  - UI zoom/scale control, font-weight/high-contrast options, and dark-mode theme support for mod overlays/menus.
+
+## 4. Big Plans (Long-Term Gameplay Systems)
+- [ ] **Recreation Metric**
+  - Parks, stadiums, and landmarks as a city happiness/satisfaction dimension, including parking lot and pathway integration.
+- [ ] **Pathways & Life on Foot**
+  - Dedicated pedestrian pathways and on-foot travel/commuting simulation.
+
+---
+
+# Part B — Technical Requirements (Modloader APIs, Plumbing & Audits)
+
+## 1. Bugfix Implementation Plumbing
+- [ ] **Reload / ASAR Change Detection (`src/patch.mjs`, `electron/main.js`)**
+  - Record `app.asar` `mtimeMs` at startup; on `reload-game` IPC, call `app.relaunch(); app.exit(0);` if `mtimeMs` changed.
+- [ ] **Undo/Redo Building Sub-Records (`examples/redo-mod/mod.js`)**
+  - Invert `"buildings placed"` ↔ `"buildings deleted"` in `buildRedoSubRecord`, remapping IDs via `history.renames.building` and locators via `history.renames.laneSection`; add unit tests.
+- [ ] **Raw vs. Mitigated Pollution Buffer (`examples/eco-scrubber-mod/mod.js`, `runtime/loader.js`)**
+  - Separate raw `gs8fX` diffusion from mitigated output written to `pollutionGrid.pollutionValues`, calibrated against `derivedStartCutoff: 0.2` / `derivedFullCutoff: 0.4`.
+- [ ] **Road Placement Cache & Frame Coalescing (`examples/snap-perf-fix-mod/mod.js`)**
+  - Drop `saveState.money` from `placementCache`, quantize `"absolute"` `endPoint` coordinates by zoom step, coalesce preview rebuilds to `requestAnimationFrame`, and profile `WppSZ.getConstructionOverlaps` / `gSON2` / `E71eU`.
+
+## 2. Modloader API Roadmap (`ROADMAP.md`)
+
+### Phase 1 — Asset, Image & Audio Injection (`v1.5.x`)
+- [ ] **HTTP Asset Overrides & MIME Completeness (`src/mod-api.cjs`)**: Add `.mp4`, `.webm`, `.woff`, `.woff2`, `.jpg`, `.jpeg`, `.gif`, `.wasm` to `MIME_TYPES`; support declarative `"assetOverrides"` in `mod.json` (music, SFX, logos, fonts, videos, dev-saves).
+- [ ] **Loader Asset & Sprite Helpers (`runtime/loader.js`)**: Add `mods.getAssetUrl(modId, relativePath)`, optional `"preload"` scripts, and promote `spriteUrl` / `spritePadding` / `spriteFlipY` from [`docs/internals/02-custom-building-prototype.mjs`](docs/internals/02-custom-building-prototype.mjs) into `mods.buildings`.
+- [ ] **Audio Facade (`mods.audio`)**: Expose `registerSfx`, `replaceUiSfx`, `replaceAmbient`, and `playCustomSfx` over `8thuK` + `fifBi`.
+
+### Phase 2 — UI, Theme, Menus & i18n APIs (`v1.6.x`)
+- [ ] **Internals Research**: Document `dD8nW`, `h6eat`, `30GNH` (`GameMenuOverlay`), `cnx0j` (`GameDialog`), and game CSS custom properties in `docs/internals/`.
+- [x] **Dark-Mode Theme Hooks (`runtime/loader.js`)**: Implemented `game.isDarkMode()` and `game.onThemeChange(handler)` (`THEME: "dD8nW"` + `html.dark-mode` observer).
+- [x] **Game-Update Mismatch Notice & Auto-Updater (`runtime/loader.js`, `src/updater.mjs`, `ui/`)**: Added fullscreen `Modloader Version Mismatch` notice (`TESTED_GAME_RELEASE`), `checksums.txt` in release CI, opt-in auto-update check, and 1-click **Update Now** (`--apply --pid`) with `git pull` fallback.
+- [x] **Readable Game Module Catalog & Update Diff (`src/module-catalog.mjs`)**: Added `npm run catalog-modules` (`docs/internals/module-catalog.md`) and `npm run diff-update`.
+- [ ] **UI Zoom, Menus & i18n (`mods.ui` / `mods.i18n`)**: Expose `setUiScale(factor)`, `registerMenuEntry`, `openModal`, and `mods.i18n.addStrings(lang, map)`.
+
+### Phase 3 — Progression, Economy & Environment APIs (`v1.7.x`)
+- [x] **Money & Journey Tracking Helpers (`runtime/loader.js`)**: Implemented `game.getMoney()`, `game.addMoney()`, `game.getAllJourneys()`, `game.getJourneyCarType()`, and `game.onJourneyComplete()`.
+- [ ] **Progression (`mods.progression`)**: Expose `game.on("levelUpReady" | "levelUp")` wrapping `aigC5`, plus helpers for `tileUnlockCount`, `cumulativeBuildingCount`, and `SCENARIOS` pack rewards.
+- [ ] **Environment & Simulation Metrics (`mods.environment`)**: Clean read/write helpers for `pollutionGrid` (`d9GJQ`, `5x7Vi`), `carNoiseGrid`, building happiness (`iPSQw`), and live `trafficFlow` / `totalSatisfaction`.
+
+### Phase 4 — Roads, Traffic, Camera & Terrain APIs (`v1.8.x`)
+- [ ] **Camera & Undo Gaps**: Add `game.setCameraState(x, y, zoom)` and custom undo sub-record registration helper.
+- [ ] **Terrain Queries (`mods.terrain`)**: Expose `getTerrainAt(worldX, worldY)` via `70dcm` and tile-unlock helpers.
+- [ ] **Traffic & Simulation Controls (`mods.traffic`)**: Live car counts/congestion (`gy5Fo`, `1Lwfl`), car color/speed hooks (`jwrek`, `84pTe`), vehicle inspect/purge, and custom worker message hooks.
+- [ ] **Road & Traffic-Light Helpers (`mods.roads`)**: Expose `INTERSECTION_METADATA` (`5TAGW`), `TRAFFIC_LIGHT_HELPERS` (`dcoVe`), `game.getTrafficLightStatus(intersectionId)`, and read-only inspection of `laneSections`, `junctions`, and `intersections`.
+
+## 3. Engineering & Quality Audits (`ROADMAP.md`)
+- [ ] **Security & Trust-Boundary Audit**: Zip-bomb / uncompressed-size limits & symlink guards in `extractZipBuffer` (`src/registry.mjs`), `sha256` hashes in `registry.json`, `Origin`/`Host` validation on `POST /api/mods/*` (`src/mod-api.cjs`), `innerHTML`/XSS audit in `F9` drawer (`runtime/loader.js`), and URL/path sanitization in `ui/Backend.cpp`.
+- [ ] **Steam-Update Resilience Audit**: Audit all 9 regex hooks in `src/patch.mjs`, all `ROUTER_MODULES` + `WORKER_MODULES` IDs, and DOM selectors; extend `verifyRouterHooks` / `npm run health` to verify `ROUTER_MODULES` and `WORKER_MODULES` against live `app.asar`.
+- [ ] **Runtime Performance & Memory Leak Audit**: Revoke `URL.createObjectURL` blobs in `PatchedTrafficityWorker`, scope `watchToolbelt`'s `MutationObserver`, skip redundant `measuring-grid` rAF redraws when camera is stationary, profile `eco-scrubber`, and move `computeModCodeHash` off the Qt6 GUI thread in `ui/Backend.cpp`.
+- [ ] **Cross-Platform & Failure-Mode Audit (Windows, Linux, Proton/Wine)**: Handle locked `app.asar` while Trafficity is running on Windows, spaces/Unicode in Steam paths, missing/corrupt `app.asar.bak`, offline registry fallback, and mod load-error isolation.
+- [ ] **Over-Engineering, Duplication & Dead-Code Audit**: Deduplicate shared logic between C++ and JS (e.g. `computeModCodeHash`), prune unused exports/files, and reconcile doc-vs-feature drift.

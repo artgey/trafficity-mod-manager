@@ -9,7 +9,7 @@ my-mod/
   mod.json       # Required manifest (id, name, version, entry, forkedFrom, ...)
   mod.js         # Entry ES module (export default function(modApi, game))
   style.css      # Optional stylesheet injected into <head>
-  settings.toml  # Optional user-editable settings (rendered in UI & F9 drawer)
+  settings.toml  # Optional user-editable settings (editable in the Mod Manager desktop UI or on disk)
   types.d.ts     # Optional LSP type extensions (never name this mod.d.ts)
 ```
 
@@ -20,7 +20,7 @@ my-mod/
   "id": "my-mod",
   "name": "My Mod",
   "version": "1.0.0",
-  "modloaderVersion": "1.4.3",
+  "modloaderVersion": "1.4.4",
   "author": "You",
   "description": "What the mod does.",
   "dependencies": [],
@@ -124,7 +124,7 @@ export default function initializeMod(modApi, game) {
   - *What they represent:* A stable wrapper over Trafficity's DOM toolbar, camera/world projection, audio, and internal Parcel modules.
   - *What they do:*
     - **Toolbar & actions:** `pressButton`, `isButtonSelected`, `getToolbeltSlots`, `selectToolbeltSlot`, `cycleToolbeltSlot`, `watchToolbelt`, `addSlotBadge`, `addButtonHint`, `setSpeed`, `undo`, `cancel`, `playSfx`.
-    - **State, building & environment helpers:** `getCursorMode`, `getCursorState`, `isIdle`, `getCameraState`, `worldToScreen`, `screenToWorld`, `getConstants`, `getZoomAwareStrokeWidth`, `createDashedCircle`, `getBuildingDefinition`, `getPollutionConfig`, `setSelectionRadiusRing`, `addBuildingTooltipLine`, `onPollutionDiffusion`, `getGameRelease`.
+    - **State, building & environment helpers:** `getGameState`, `isDarkMode`, `onThemeChange`, `getCursorMode`, `getCursorState`, `isIdle`, `getCameraState`, `worldToScreen`, `screenToWorld`, `getConstants`, `getZoomAwareStrokeWidth`, `createGraphics`, `createDashedCircle`, `getBuildingDefinition`, `getBuildingSatisfaction`, `getPollutionConfig`, `refreshPollutionOverlay`, `setSelectionRadiusRing`, `addBuildingTooltipLine`, `addBuildingViewPanelSection`, `onPollutionDiffusion`, `getMoney`, `addMoney`, `getAllJourneys`, `getJourneyCarType`, `onJourneyComplete`, `getGameRelease`.
     - **Synthetic input & advanced internals:** `sendSyntheticMouse`, `sendSyntheticWheel`, `getUndoApi`, `getSnapApi`, `configureSnapSearch`, `hookRoadSnap`, `hookRoundaboutPlacement`, `hookRoadPlacement`, `MODULES`, `requireModule`, `requireRouterModule`.
   - *Typed module lookup (`game.requireModule`):* Prefer the high-level `game.*` helpers above for common tasks. When you do need raw module exports, `game.requireModule("CAMERA")` is fully typed in `types/trafficity-mods.d.ts` (`TrafficityModuleMap`). See [`docs/api.html`](docs/api.html#modules) and [`docs/internals/README.md`](docs/internals/README.md).
 
@@ -191,12 +191,23 @@ We recommend starting with `modApi` and `game.*` because they are the simplest, 
 - **[`examples/snap-perf-fix-mod`](examples/snap-perf-fix-mod/mod.js)**:
   - Uses `game.configureSnapSearch({ maxSteps, stride, suppressLog })` alongside composable `game.hookRoadSnap(...)`, `game.hookRoundaboutPlacement(...)`, and `game.hookRoadPlacement(...)` LRU memoization.
 - **[`examples/eco-scrubber-mod`](examples/eco-scrubber-mod/mod.js)**:
-  - Registers a custom `"eco-scrubber"` building via `modApi.buildings.register(...)` with 2.5D cylindrical/terraced extrusions, configurable `[section]` settings in [`settings.toml`](examples/eco-scrubber-mod/settings.toml), calibrated area-only pollution scrubbing (`game.onPollutionDiffusion`), a cyan dashed preview/selection ring (`game.setSelectionRadiusRing`), and a dynamic 2-line toolbar tooltip (`game.addBuildingTooltipLine`).
+  - Registers a custom `"eco-scrubber"` building via `modApi.buildings.register(...)` with 2.5D cylindrical/terraced extrusions, configurable `[section]` settings in [`settings.toml`](examples/eco-scrubber-mod/settings.toml), area pollution scrubbing (`game.onPollutionDiffusion` + `game.refreshPollutionOverlay`), a cyan dashed preview/selection ring (`game.setSelectionRadiusRing`), a dynamic toolbar tooltip (`game.addBuildingTooltipLine`), and clicked-building efficiency stats (`game.addBuildingViewPanelSection`).
+- **[`examples/trip-taxes-mod`](examples/trip-taxes-mod/mod.js)**:
+  - Subscribes to `game.onJourneyComplete(...)`, scales payouts by `journeyCategory` and `satisfaction` using `settings.toml`, credits funds via `game.addMoney(...)`, and renders a live session tax counter with `modApi.addOverlay(...)`.
+- **[`examples/dev-bridge-mod`](examples/dev-bridge-mod/mod.js)** *(opt-in developer mod, disabled by default)*:
+  - Streams live console logs to `/api/dev/console/push` (readable via `npm run dev-console -- --follow`) and polls `/api/dev/eval/poll` so CLI/agents can evaluate JS snippets inside the live renderer (`npm run dev-eval "game.getCameraState()"` or `npm run mcp`).
+- **[`examples/dev-telemetry-mod`](examples/dev-telemetry-mod/mod.js)** *(opt-in developer mod, disabled by default)*:
+  - Uses `game.addBuildingViewPanelSection(...)` and `game.getBuildingSatisfaction(buildingId)` to render exact overall satisfaction and factor breakdowns (`current`, `target`, `velocity`) when clicking any building.
 
-## 4. `settings.toml`, Scaffolding, Forking & Packaging
+## 4. `settings.toml`, Scaffolding, Forking & Publishing
 
-- **Settings (`settings.toml`):** Declare `[settingKey]` tables with `label`, `description`, `type` (`"boolean"`, `"number"`, `"string"`, `"select"`), `options`, and `value` (or flat `key = value`). Editable directly on disk, in the `F9` in-game drawer, or in the Qt6 UI **Settings** dialog.
-- **Create, Fork, Zip & Publish:** Use the **Mod Studio** tab in `npm run app` (or `npm run new-mod <id>`, `npm run fork-mod <mod>`, `npm run pack-mod <dir>`). Forked mods automatically record `forkedFrom` and `lineage` traceback metadata in `mod.json` and `registry.json` exports, and unmodified mods are marked **Unedited** until you customize `mod.js`, `mod.json`, or `style.css`.
+- **Settings (`settings.toml`):** Declare `[settingKey]` tables with `label`, `description`, `type` (`"boolean"`, `"number"`, `"string"`, `"select"`), `options`, and `value` (or flat `key = value`). Editable directly on disk or in the **Mod Manager desktop UI** (**Settings** button next to the mod). *(Not editable inside the `F9` in-game drawer.)*
+- **Create, Fork & Zip:** Use the **Mod Studio** tab in the desktop app (or `npm run new-mod <id>`, `npm run fork-mod <mod>`, `npm run pack-mod <dir>`). Forked mods automatically record `forkedFrom` and `lineage` traceback metadata in `mod.json` and `registry.json` exports, and unmodified mods are marked **Unedited** until you customize `mod.js`, `mod.json`, or `style.css`.
+- **Publishing to the Community Registry (`registry.json`):**
+  1. Reset any personal test/save data in `settings.toml` to clean defaults and verify `mod.json` has `id`, `name`, `version`, `modloaderVersion`, and `entry`.
+  2. Run `npm run pack-mod <mod-dir>` (or **Pack & Publish** in Mod Studio) to produce `<id>.zip` and print its `sha256` + `registry.json` snippet.
+  3. Upload `<id>.zip` as a public **GitHub Release** asset in your repository (use the direct `releases/download/<tag>/<file>.zip` URL — **never** a `github.com/.../blob/main/...` HTML page link).
+  4. Add the JSON entry (including `"sha256"` and `"downloadUrl"`) to `registry.json`, verify `JSON.parse` succeeds, and open a Pull Request.
 
 ---
 
@@ -228,6 +239,8 @@ For the full API reference, open [`docs/api.html`](docs/api.html) (or click **AP
 ## 6. Debugging Mods
 
 - **Health Check & Manifest Validation:** Run `npm run health` (or click the **Health** badge in the desktop UI) to verify `app.asar` hooks, `mod.json` syntax, `settings.toml`, missing `entry`/`styles` files, and `dependencies`.
+- **Passive Session & Crash Logs (Always On):** The loader automatically writes logs to `mods/logs/latest.log` and crash snapshots to `mods/logs/crash-*.log`. Read them anytime from CLI with `npm run logs` or `npm run logs -- --crashes`.
+- **Live CLI / Agent Debugging (`dev-bridge-mod`):** Enable `dev-bridge-mod` to stream live logs (`npm run dev-console -- --follow`), evaluate JS directly inside the running game (`npm run dev-eval "game.getCameraState()"`), or connect an MCP client (`npm run mcp`) without opening DevTools.
 - **In-Game Console & Live Inspection:** Prefix logs with your mod ID (`console.log("[my-mod]", ...)`). In DevTools / the renderer console, inspect loaded mods and live state directly:
   ```js
   TrafficityMods.getMods();

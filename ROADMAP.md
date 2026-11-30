@@ -1,6 +1,6 @@
 # Trafficity Mod Manager — Module Map & API Roadmap
 
-> **Target Game Build:** `trafficity@1.0.0+6969441617` (`dist/Router.8fc9524d.js` — 906 total Parcel modules: ~340 Trafficity domain modules, 42 importmap asset modules, and ~524 vendor/PixiJS/React/Chart.js/Sentry modules; plus `dist/transit-city-game.225ce3d0.js` and 3 isolated Web Workers).
+> **Target Game Build:** `trafficity@1.0.0+77f3b25c56` (`dist/Router.76b8397e.js` — 906 total Parcel modules: ~340 Trafficity domain modules, 42 importmap asset modules, and ~524 vendor/PixiJS/React/Chart.js/Sentry modules; plus `dist/transit-city-game.c179de40.js` and 3 isolated Web Workers). See [`docs/internals/module-catalog.md`](docs/internals/module-catalog.md).
 
 This document maps **every functional subsystem in Trafficity**, tracks **how much is currently exposed by `TrafficityMods`** (`runtime/loader.js`, `src/patch.mjs`, `src/mod-api.cjs`), and outlines the **prioritized roadmap** so new mods can interact cleanly with every part of the game.
 
@@ -11,14 +11,14 @@ This document maps **every functional subsystem in Trafficity**, tracks **how mu
 | Domain | Approx. Game Modules | Current `TrafficityMods` Coverage | KB / Research Status | Status |
 | :--- | :---: | :--- | :--- | :--- |
 | **Core, Camera, Input & Undo** | 8+ | `bindKey`, `onMouse`, `sendSynthetic*`, `getCameraState`, `worldToScreen`, `screenToWorld`, `getUndoApi`, `undo`, `cancel`, `game.on` | Verified | **Mapped** |
-| **Buildings, Extrusions & Placement** | 86 | `mods.buildings` (`CustomBuilding`, `register`, `get`, `list`) + 3-worker sync | [`01-buildings-internals.md`](modding-kb.tmp/01-buildings-internals.md), [`02-custom-building-prototype.mjs`](modding-kb.tmp/02-custom-building-prototype.mjs) | **Mapped** *(sprites in KB)* |
-| **Roads, Lanes, Junctions & Snapping** | 94 | `getSnapApi`, `configureSnapSearch`, `getConstants`, `on("roadPlaced")` | Snap & undo verified | **Partial** |
-| **Vehicles, Pathfinding & Traffic Sim** | 36 | `setSpeed`, worker script hook (buildings only) | Worker structure verified | **Partial** |
-| **Economy, Resources, Pollution & Happiness** | 26 | Raw `requireRouterModule` only (`5x7Vi`, `d9GJQ` used in `eco-scrubber-mod`) | Pollution/happiness verified | **Unmapped** |
+| **Buildings, Extrusions & Placement** | 86 | `mods.buildings` (`CustomBuilding`, `register`, `get`, `list`) + 3-worker sync | [`01-buildings-internals.md`](docs/internals/01-buildings-internals.md), [`02-custom-building-prototype.mjs`](docs/internals/02-custom-building-prototype.mjs) | **Mapped** *(sprites in KB)* |
+| **Roads, Lanes, Junctions & Snapping** | 94 | `getSnapApi`, `configureSnapSearch`, `getConstants`, `on("roadPlaced")` | [`08-multilane-road-lag.md`](docs/internals/08-multilane-road-lag.md), [`09-traffic-lights-internals.md`](docs/internals/09-traffic-lights-internals.md), [`10-road-placement-constraints.md`](docs/internals/10-road-placement-constraints.md) | **Partial** |
+| **Vehicles, Pathfinding & Traffic Sim** | 36 | `setSpeed`, `getAllJourneys`, `getJourneyCarType`, `onJourneyComplete`, worker script hook (buildings only) | Worker structure verified | **Partial** |
+| **Economy, Resources, Pollution & Happiness** | 26 | `getMoney`, `addMoney`, `getPollutionConfig`, `onPollutionDiffusion`, `refreshPollutionOverlay`, `getBuildingSatisfaction` | [`07-pollution-propagation-scrubber.md`](docs/internals/07-pollution-propagation-scrubber.md) | **Partial** |
 | **Terrain, Map, Tiles & Shadows** | 26 | None (raw `requireRouterModule` only) | Terrain enum (`lz5kL`) verified | **Unmapped** |
-| **Progression, Level-Up, Saves & Settings** | 22 | `getConfig` / `setConfig` (mod settings only) | [`04-levelup-progression-internals.md`](modding-kb.tmp/04-levelup-progression-internals.md) | **Researched** |
-| **UI, Menus, Toolbars, Theme & i18n** | 37 | `addOverlay`, `watchToolbelt`, `pressButton`, `selectToolbeltSlot`, `cycleToolbeltSlot`, `addButtonHint`, `mod.json` `styles` | `aUbb1` / `9nNmt` verified | **Partial** |
-| **Audio, Music, SFX & Asset/File Injection** | 21 + 42 assets | `game.playSfx`, `/mods-runtime/mods/<folder>/<file>` HTTP serving | [`03-asset-file-injection-internals.md`](modding-kb.tmp/03-asset-file-injection-internals.md) | **Partial / Researched** |
+| **Progression, Level-Up, Saves & Settings** | 22 | `getConfig` / `setConfig` (mod settings only) | [`04-levelup-progression-internals.md`](docs/internals/04-levelup-progression-internals.md) | **Researched** |
+| **UI, Menus, Toolbars, Theme & i18n** | 37 | `addOverlay`, `watchToolbelt`, `pressButton`, `selectToolbeltSlot`, `cycleToolbeltSlot`, `addButtonHint`, `addBuildingTooltipLine`, `addBuildingViewPanelSection`, `isDarkMode`, `onThemeChange`, `mod.json` `styles` | `aUbb1` / `9nNmt` / `dD8nW` verified | **Partial** |
+| **Audio, Music, SFX & Asset/File Injection** | 21 + 42 assets | `game.playSfx`, `/mods-runtime/mods/<folder>/<file>` HTTP serving | [`03-asset-file-injection-internals.md`](docs/internals/03-asset-file-injection-internals.md) | **Partial / Researched** |
 
 ---
 
@@ -46,7 +46,7 @@ This document maps **every functional subsystem in Trafficity**, tracks **how mu
 - **Mapped in `TrafficityMods`:**
   - `mods.buildings.CustomBuilding`, `mods.buildings.register`, `mods.buildings.get`, `mods.buildings.list`
   - Worker `window.Worker` synchronous Blob injection
-- **Gaps:** `spriteUrl` (2D PNG/SVG sprites in world + toolbar `BuildingPreview`) is prototyped in `modding-kb.tmp/02-custom-building-prototype.mjs` and ready to promote into `runtime/loader.js`.
+- **Gaps:** `spriteUrl` (2D PNG/SVG sprites in world + toolbar `BuildingPreview`) is prototyped in [`docs/internals/02-custom-building-prototype.mjs`](docs/internals/02-custom-building-prototype.mjs) and ready to promote into `runtime/loader.js`.
 
 ### C. Roads, Lanes, Junctions, Intersections, Roundabouts & Snapping
 - **Key Modules:**
@@ -110,22 +110,22 @@ This document maps **every functional subsystem in Trafficity**, tracks **how mu
    - Support declarative `"assetOverrides"` in `mod.json` (served before `/dev-saves/` and `/dist/`) to replace game music, SFX, logos, fonts, tutorial videos, or inject custom dev-saves without touching `app.asar`.
 2. **Loader Asset & Sprite Helpers (`runtime/loader.js`):**
    - Add `mods.getAssetUrl(modId, relativePath)` and optional `"preload"` scripts running before `Router` mounts initial music.
-   - Promote `spriteUrl` / `spritePadding` / `spriteFlipY` from [`modding-kb.tmp/02-custom-building-prototype.mjs`](modding-kb.tmp/02-custom-building-prototype.mjs) into `TrafficityMods.buildings`.
+   - Promote `spriteUrl` / `spritePadding` / `spriteFlipY` from [`docs/internals/02-custom-building-prototype.mjs`](docs/internals/02-custom-building-prototype.mjs) into `TrafficityMods.buildings`.
 3. **Audio Facade (`mods.audio`):**
    - Expose `registerSfx(id, url)`, `replaceUiSfx(name, url)`, `replaceAmbient(alias, url)`, and `playCustomSfx(id, volumeScale)` over `8thuK` + `fifBi`.
 
 ### Phase 2 — UI Zoom, Accessibility & Custom In-Game Menus (`v1.6.x`)
 1. **Research & Map UI/Theme/Menu Internals:**
-   - Dissect `dD8nW`, `h6eat`, `30GNH` (`GameMenuOverlay`), `cnx0j` (`GameDialog`), `Router.4cebc423.css`, and `transit-city-game.b32ffa77.css` into `modding-kb.tmp/`.
+   - Dissect `dD8nW`, `h6eat`, `30GNH` (`GameMenuOverlay`), `cnx0j` (`GameDialog`), `Router.4698e9b9.css`, and `transit-city-game.b32ffa77.css` into `docs/internals/`.
 2. **Accessibility & Theme APIs (`mods.ui`):**
-   - `setUiScale(factor)` / font-weight / high-contrast / dark-mode theme hooks (`onThemeChange`, `isDarkMode()`).
-   - `registerMenuEntry` / `openModal` helpers that properly set `isModalDialogOpen` / block world pointer bleed.
+   - *(Done)* Dark-mode theme hooks (`game.isDarkMode()`, `game.onThemeChange()`).
+   - `setUiScale(factor)` / font-weight / high-contrast / `registerMenuEntry` / `openModal` helpers that properly set `isModalDialogOpen` / block world pointer bleed.
    - `mods.i18n.addStrings(lang, map)` injecting into `4aR6e.LOCALISATION_STRINGS`.
 
 ### Phase 3 — Progression, Economy & Environment APIs (`v1.7.x`)
 1. **Level-Up Events & Modifiers (`mods.progression`):**
    - Expose `game.on("levelUpReady", ...)` and `game.on("levelUp", ...)` wrapping `aigC5`.
-   - Helpers to read/modify `money`, `tileUnlockCount`, `cumulativeBuildingCount`, and `SCENARIOS` pack rewards.
+   - *(Done: `game.getMoney()`, `game.addMoney()`)* Add helpers to read/modify `tileUnlockCount`, `cumulativeBuildingCount`, and `SCENARIOS` pack rewards.
 2. **Environment & Simulation Metrics (`mods.environment`):**
    - Clean read/write helpers for `pollutionGrid` (`d9GJQ`, `5x7Vi`), `carNoiseGrid`, building happiness (`iPSQw`), and live `trafficFlow` / `totalSatisfaction`.
 

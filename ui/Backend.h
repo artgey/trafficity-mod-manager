@@ -31,6 +31,12 @@ class Backend : public QObject {
     Q_PROPERTY(bool healthOk READ healthOk NOTIFY healthChanged)
     Q_PROPERTY(int healthWarnings READ healthWarnings NOTIFY healthChanged)
     Q_PROPERTY(int healthErrors READ healthErrors NOTIFY healthChanged)
+    Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateChanged)
+    Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
+    Q_PROPERTY(QString updateReleaseUrl READ updateReleaseUrl NOTIFY updateChanged)
+    Q_PROPERTY(bool isGitClone READ isGitClone NOTIFY updateChanged)
+    Q_PROPERTY(bool canApplyUpdate READ canApplyUpdate NOTIFY updateChanged)
+    Q_PROPERTY(bool autoUpdateCheckEnabled READ autoUpdateCheckEnabled WRITE setAutoUpdateCheckEnabled NOTIFY updateChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -57,6 +63,13 @@ public:
     bool healthOk() const { return m_healthOk; }
     int healthWarnings() const { return m_healthWarnings; }
     int healthErrors() const { return m_healthErrors; }
+    bool updateAvailable() const { return m_updateAvailable; }
+    QString latestVersion() const { return m_latestVersion; }
+    QString updateReleaseUrl() const { return m_updateReleaseUrl; }
+    bool isGitClone() const { return m_isGitClone; }
+    bool canApplyUpdate() const { return !m_isGitClone && !m_updateAssetUrl.isEmpty() && !m_updateSha256.isEmpty(); }
+    bool autoUpdateCheckEnabled() const { return m_autoUpdateCheckEnabled; }
+    void setAutoUpdateCheckEnabled(bool enabled);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void patchGame();
@@ -66,6 +79,8 @@ public:
     Q_INVOKABLE void installExamples();
     Q_INVOKABLE void fetchRegistry();
     Q_INVOKABLE void installMod(const QString &idOrUrl);
+    Q_INVOKABLE static int compareVersions(const QString &a, const QString &b);
+    Q_INVOKABLE bool isModUpdateAvailable(const QString &modId, const QString &registryVersion) const;
     Q_INVOKABLE void scaffoldMod(const QString &id,
                                  const QString &name,
                                  const QString &author,
@@ -84,6 +99,9 @@ public:
     Q_INVOKABLE void saveModSettings(const QString &folderName, const QVariantMap &values);
     Q_INVOKABLE void runHealthCheck();
     Q_INVOKABLE void applyHealthFix(const QString &fixAction);
+    Q_INVOKABLE void checkForUpdate();
+    Q_INVOKABLE void applyUpdate();
+    Q_INVOKABLE void openUpdateRelease();
     Q_INVOKABLE void openModsFolder();
     Q_INVOKABLE void openLogsFolder();
     Q_INVOKABLE void openApiDocs();
@@ -100,6 +118,7 @@ signals:
     void studioChanged();
     void settingsDialogChanged();
     void healthChanged();
+    void updateChanged();
 
 private:
     QString findRepoRoot() const;
@@ -115,7 +134,7 @@ private:
     QString m_gameDir;
     QString m_modsDir;
     QString m_gameRelease;
-    QString m_modloaderVersion = QStringLiteral("1.4.3");
+    QString m_modloaderVersion = QStringLiteral("1.4.4");
     QString m_statusText = QStringLiteral("Checking...");
     bool m_isPatched = false;
     bool m_isFound = false;
@@ -133,6 +152,13 @@ private:
     bool m_healthOk = true;
     int m_healthWarnings = 0;
     int m_healthErrors = 0;
+    bool m_updateAvailable = false;
+    QString m_latestVersion;
+    QString m_updateReleaseUrl;
+    QString m_updateAssetUrl;
+    QString m_updateSha256;
+    bool m_isGitClone = false;
+    bool m_autoUpdateCheckEnabled = false;
     QFileSystemWatcher *m_modsWatcher = nullptr;
     QTimer *m_modsWatchTimer = nullptr;
 };

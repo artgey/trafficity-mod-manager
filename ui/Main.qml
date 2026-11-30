@@ -4,20 +4,20 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
-    width: 900
-    height: 620
-    minimumWidth: 880
-    minimumHeight: 480
+    width: 1060
+    height: 660
+    minimumWidth: 960
+    minimumHeight: 500
     visible: true
     title: "Trafficity Mod Manager"
     color: "#0f131a"
 
-    function isModInstalled(modId) {
-        if (!modId) return false
+    function installedModVersion(modId) {
+        if (!modId) return ""
         for (var i = 0; i < backend.mods.length; i++) {
-            if (backend.mods[i].id === modId) return true
+            if (backend.mods[i].id === modId) return backend.mods[i].version || ""
         }
-        return false
+        return ""
     }
 
     component ActionButton: Button {
@@ -88,21 +88,26 @@ ApplicationWindow {
         // Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 8
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 180
                 spacing: 2
                 Text {
+                    Layout.fillWidth: true
                     text: "Trafficity Mod Manager"
                     color: "#f1f5f9"
-                    font.pixelSize: 20
+                    font.pixelSize: 19
                     font.weight: Font.Bold
+                    elide: Text.ElideRight
                 }
                 Text {
+                    Layout.fillWidth: true
                     text: "Modloader v" + backend.modloaderVersion + (backend.gameRelease ? ("  •  Game: " + backend.gameRelease) : "  •  Steam App 5185750")
                     color: "#94a3b8"
                     font.pixelSize: 12
+                    elide: Text.ElideRight
                 }
             }
 
@@ -186,6 +191,53 @@ ApplicationWindow {
             }
         }
 
+        // Update Available Banner
+        Rectangle {
+            id: updateBanner
+            property bool dismissed: false
+            visible: backend.updateAvailable && !dismissed
+            Layout.fillWidth: true
+            radius: 6
+            color: "#332612"
+            border.width: 1
+            border.color: "#f59e0b"
+            implicitHeight: 42
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 10
+                spacing: 10
+
+                Text {
+                    Layout.fillWidth: true
+                    text: backend.canApplyUpdate
+                        ? ("Mod Manager v" + backend.latestVersion + " is available! Click Update Now to install and relaunch.")
+                        : (backend.isGitClone
+                            ? ("Mod Manager v" + backend.latestVersion + " is available — fallback: run `git pull && npm install`.")
+                            : ("Mod Manager v" + backend.latestVersion + " is available! Download the latest portable release."))
+                    color: "#fde68a"
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                ActionButton {
+                    text: backend.canApplyUpdate ? "Update Now" : "View Release"
+                    primary: true
+                    implicitHeight: 28
+                    visible: backend.canApplyUpdate || backend.updateReleaseUrl.length > 0
+                    onClicked: backend.canApplyUpdate ? backend.applyUpdate() : backend.openUpdateRelease()
+                }
+
+                ActionButton {
+                    text: "Dismiss"
+                    implicitHeight: 28
+                    onClicked: updateBanner.dismissed = true
+                }
+            }
+        }
+
         // Paths & Actions Card
         Rectangle {
             Layout.fillWidth: true
@@ -252,7 +304,7 @@ ApplicationWindow {
                     }
                 }
 
-                RowLayout {
+                Flow {
                     Layout.fillWidth: true
                     spacing: 8
 
@@ -275,8 +327,6 @@ ApplicationWindow {
                         onClicked: backend.installExamples()
                     }
 
-                    Item { Layout.fillWidth: true }
-
                     ActionButton {
                         text: "Open Mods Folder"
                         onClicked: backend.openModsFolder()
@@ -290,6 +340,53 @@ ApplicationWindow {
                     ActionButton {
                         text: "API Docs"
                         onClicked: backend.openApiDocs()
+                    }
+
+                    ActionButton {
+                        text: "Check Updates"
+                        onClicked: backend.checkForUpdate()
+                    }
+
+                    Row {
+                        height: 34
+                        spacing: 8
+
+                        Rectangle {
+                            width: 16
+                            height: 16
+                            radius: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: backend.autoUpdateCheckEnabled ? "#2563eb" : "#0b0e14"
+                            border.width: 1
+                            border.color: backend.autoUpdateCheckEnabled ? "#3b82f6" : "#475569"
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: backend.autoUpdateCheckEnabled ? "✓" : ""
+                                color: "#ffffff"
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: backend.autoUpdateCheckEnabled = !backend.autoUpdateCheckEnabled
+                            }
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Auto-check updates"
+                            color: "#94a3b8"
+                            font.pixelSize: 12
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: backend.autoUpdateCheckEnabled = !backend.autoUpdateCheckEnabled
+                            }
+                        }
                     }
                 }
             }
@@ -537,6 +634,10 @@ ApplicationWindow {
                 model: backend.registryMods
 
                 delegate: Rectangle {
+                    id: regCard
+                    property string installedVersion: root.installedModVersion(modelData.id)
+                    property bool alreadyInstalled: installedVersion.length > 0
+                    property bool updateAvailable: alreadyInstalled && backend.compareVersions(modelData.version, installedVersion) > 0
                     width: regList.width
                     implicitHeight: regRow.implicitHeight + 18
                     radius: 7
@@ -570,10 +671,20 @@ ApplicationWindow {
                                     wrapMode: Text.WordWrap
                                     width: Math.min(implicitWidth, parent.width)
                                 }
-                                Text {
-                                    text: "v" + modelData.version
-                                    color: "#94a3b8"
-                                    font.pixelSize: 11
+                                Row {
+                                    spacing: 4
+                                    Text {
+                                        text: regCard.updateAvailable ? ("v" + regCard.installedVersion) : ("v" + modelData.version)
+                                        color: regCard.updateAvailable ? "#64748b" : "#94a3b8"
+                                        font.pixelSize: 11
+                                    }
+                                    Text {
+                                        visible: regCard.updateAvailable
+                                        text: "→ v" + modelData.version
+                                        color: "#4ade80"
+                                        font.pixelSize: 11
+                                        font.weight: Font.Bold
+                                    }
                                 }
                                 Text {
                                     visible: modelData.author.length > 0
@@ -599,10 +710,9 @@ ApplicationWindow {
                         }
 
                         ActionButton {
-                            property bool alreadyInstalled: root.isModInstalled(modelData.id)
-                            text: alreadyInstalled ? "Installed" : "Install"
-                            primary: !alreadyInstalled
-                            enabled: !backend.isBusy && !alreadyInstalled
+                            text: regCard.updateAvailable ? "Update" : (regCard.alreadyInstalled ? "Installed" : "Install")
+                            primary: !regCard.alreadyInstalled || regCard.updateAvailable
+                            enabled: !backend.isBusy && (!regCard.alreadyInstalled || regCard.updateAvailable)
                             onClicked: backend.installMod(modelData.id)
                         }
                     }
