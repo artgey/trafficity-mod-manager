@@ -1,107 +1,128 @@
 # Trafficity Mod Manager
 
-Lightweight Mod Manager, pre-bundle Mod Loader, extensible `TrafficityMods.game` API facade, `app.asar` patcher, and compiled Qt6 Quick desktop UI for **Trafficity** (Steam App ID `5185750`). Works on both Windows and Linux (Steam Proton / Wine).
+A lightweight Mod Manager, in-game Mod Loader (`F9`), and desktop companion app for **Trafficity** (Steam App ID `5185750`). Works on **Windows** and **Linux (Steam Proton / Wine)**.
 
-## Features
+---
 
-- **In-Game Mod Manager (`F9`):** Toggle mods on/off, inspect missing dependencies, open or copy the mods folder path, and reload the game without restarting Steam.
-- **Compiled Qt6 Quick Desktop UI (`ui/`):** Native desktop companion app to check patch status, patch/restore `app.asar`, install example mods, toggle mods, open the mods folder natively on Windows or Linux, and open the HTML API documentation.
-- **Steam-Update Resilient:** Mods and `mods-config.json` live in `AppData/Roaming/Trafficity/` (next to player saves). After a Steam game update, re-run `npm run patch` (or click **Patch Game** in the QtQuick UI) to re-apply hooks cleanly.
-- **Extensible `TrafficityMods.game` Facade & Dependency System:** Supports `dependencies` / `optionalDependencies` topological loading, `provide`/`use` inter-mod services, `extendGame`, and full HTML API documentation in [`docs/api.html`](docs/api.html).
+## Requirements
 
-## Desktop UI (Portable & Source)
+- **Trafficity** installed via Steam (`App ID 5185750`).
+- **Node.js 18+** installed and available on your system `PATH` ([nodejs.org](https://nodejs.org/)).
+- **Windows:** Windows 10/11 (64-bit) — portable release includes the compiled Qt6 desktop app (`bin\trafficity-mod-manager.exe`).
+- **Linux:** 64-bit Linux running Trafficity via Steam Proton — portable release includes the desktop app (`bin/trafficity-mod-manager`) and launcher (`launch-app.sh`). *(If building from source instead of using a portable release, Qt6 + CMake are also required; see [`DEVELOPMENT.md`](DEVELOPMENT.md).)*
 
-Download the latest portable release from **GitHub Releases** (`trafficity-mod-manager-windows-x64.zip` or `trafficity-mod-manager-linux-x64.tar.gz`), unzip it, and run:
+---
 
-- **Windows:** `launch-app.bat` (or `bin\trafficity-mod-manager.exe` directly; requires [Node.js](https://nodejs.org/) on `PATH`).
-- **Linux:** `./launch-app.sh` (or `./bin/trafficity-mod-manager`).
+## Quick Start (Players)
 
-Or from a git clone:
+### 1. Download & Install
+1. **Close Trafficity** if it is currently running.
+2. Download the latest portable release from **GitHub Releases**:
+   - **Windows:** `trafficity-mod-manager-windows-x64.zip`
+   - **Linux:** `trafficity-mod-manager-linux-x64.tar.gz`
+3. Extract the archive to any folder you like (for example `C:\Tools\TrafficityModManager` or `~/Applications/trafficity-mod-manager`).
+4. Launch the Mod Manager:
+   - **Windows:** Double-click `launch-app.bat` (or `bin\trafficity-mod-manager.exe`).
+   - **Linux:** Run `chmod +x launch-app.sh && ./launch-app.sh` (or `./bin/trafficity-mod-manager`).
 
-```bash
-./launch-app.sh            # Linux (auto-installs npm deps if missing)
-# or:
-npm install && npm run app
-```
+### 2. Patch the Game (First-Time Setup)
+1. Confirm your Trafficity installation is detected at the top of the window (and **Health Check** is green).
+2. Click **Patch Game**.
+   - This backs up the original game archive to `resources/app.asar.bak`, injects the mod loader, and installs the bundled example mods.
+3. Click **Open Game** (or launch Trafficity from Steam).
+4. Once in-game, press **`F9`** to open the in-game Mod Manager drawer.
 
-On Windows from a git clone without a pre-built `.exe`, [`launch-app.bat`](launch-app.bat) opens a CLI menu for patching/restoring/status.
+> **Important:** Always **close Trafficity** before clicking **Patch Game**. Patching `app.asar` while the game is still running can cause corrupted characters if you reload in-game.
 
-From the UI you can check game status and **Health Check** diagnostics, patch or restore `app.asar`, launch Trafficity (**Open Game**), install/toggle/remove/fork mods, edit in-folder `settings.toml` settings, scaffold/zip/publish mods in **Mod Studio**, open the mods folder natively, and open `docs/api.html` or `MODDING.md`.
+---
 
-## Quick Start (CLI)
+## Installing & Managing Mods
 
-```bash
-npm install
-npm run patch
-```
+### Install Community Mods
+1. Open the **Community Registry** tab in the Mod Manager desktop app.
+2. Browse verified community mods and click **Install**, or paste a direct `.zip` release URL.
+   > **Security note:** Mods execute JavaScript inside Trafficity. Only install mods from the verified Community Registry or from authors you trust.
 
-Other CLI commands:
+### Enable, Disable & Reload In-Game (`F9`)
+- Press **`F9`** while playing to open the in-game Mod Manager drawer.
+- Toggle mods on or off and check for any missing dependencies (highlighted in red).
+- Click **Reload Game** in the `F9` drawer to apply changes without restarting Steam.
 
-```bash
-npm run status                         # Inspect game detection, release, and hook status (JSON)
-npm run health                         # Run full environment, ASAR, mod, and dependency health check
-npm run restore                        # Revert resources/app.asar from app.asar.bak
-npm run new-mod <id>                   # Scaffold a new mod folder (mod.json, mod.js, mod.test.mjs, settings.toml, types.d.ts)
-npm run fork-mod <dir-or-id>           # Fork a mod with forkedFrom/lineage traceback metadata
-npm run pack-mod <mod-dir>             # Package a mod into <id>.zip and print SHA-256 + registry.json entry
-npm run typecheck                      # Run tsc -p jsconfig.json --noEmit
-npm test                               # Run typecheck plus all unit/integration tests
-npm run test:ui                        # Run Qt6 Backend headless self-test
-npm run logs                           # Read passive session log (mods/logs/latest.log); add -- --crashes for crash snapshots
-node src/patch.mjs --game-dir <path>   # Override auto-detected Steam install directory
-```
+### Configure Mod Settings (`settings.toml`)
+- Mod settings are configured **inside the Mod Manager desktop app** (click **Settings** next to any mod that has a `settings.toml`), or by editing `settings.toml` directly inside that mod's folder.
+- *(Note: `settings.toml` is not edited inside the `F9` in-game drawer.)*
+- **After saving settings**, reload or restart the game to apply them.
 
-Environment variable overrides:
-- `TRAFFICITY_GAME_DIR`: Custom path to the Trafficity installation directory.
-- `TRAFFICITY_MODS_DIR`: Custom path to the mods directory.
+### Updating Trafficity Mod Manager (Opt-In)
+- Inside the desktop app, click **Check Updates** (or check **Auto-check updates** to check automatically on startup).
+- On portable Windows/Linux releases, clicking **Update Now** downloads the verified release archive, checks its SHA-256, updates the app files without touching your `mods/` folder, and relaunches.
+- If a Steam game update ships before the Mod Manager is updated, Trafficity displays a fullscreen **Modloader Version Mismatch** notice with **Close Game** and **Continue Anyway**.
 
-## Included Example Mods (`examples/`)
+---
 
-- **`toolbelt-hotkeys-mod`:** Numbered `1`–`9`/`0` toolbelt slot badges and hotkeys, mouse wheel tool cycling (skipping 0-available/exhausted items) + `Ctrl+Scroll` zoom, `Alt+1`/`2`/`3` speed controls, `Q` deletion toggle + `Shift+Del` traffic eraser, context-aware `E` property shift (curve mode / grid density with idle guard), idle right-click hold camera pan, `Shift+Right-Click` rectangle delete, left-click drag-and-drop placement, and Mouse Back/Forward Undo & Redo.
-- **`redo-mod`:** Standalone Redo stack hooking Trafficity's undo journal with `"placeRoad"` SFX, `Ctrl+Y` / `Ctrl+Shift+Z`, and `"redo"` service registration.
-- **`snap-perf-fix-mod`:** Memoizes per-frame road snap queries and bounds the 60-step midpoint overlap loop to eliminate roundabout/autoconnect placement lag.
-- **`measuring-grid-mod`:** Togglable world measuring grid (`Alt+G`) calibrated to road step spacing (`3u`) and lane width (`20u`), adjustable granularity (`[` / `]`), and optional road-point grid snapping (`Alt+S`).
-- **`eco-scrubber-mod`:** Custom `"eco-scrubber"` air-purifier tower registered via `TrafficityMods.buildings.register(...)` with 2.5D procedural extrusions, cyan dashed preview/selection radius ring, dynamic tooltip, and configurable area pollution scrubbing in `settings.toml`.
-- **`dev-bridge-mod`:** Opt-in (disabled by default) live external console log stream (`npm run dev-console -- --follow`), interactive JS eval (`npm run dev-eval "game.getCameraState()"`), and zero-dependency stdio MCP server (`npm run mcp`) for CLI/agent debugging without DevTools.
-- **`dev-telemetry-mod`:** Opt-in (disabled by default) developer telemetry section inside `BuildingViewPanel` showing exact overall satisfaction and factor breakdowns (`current`, `target`, `velocity`, and color-coded progress bars).
+## Where Are My Mods & Saves Stored?
 
-## Hosting & Submitting Community Mods (GitHub Releases)
+Mods and `mods-config.json` live next to your Trafficity saves so Steam updates never wipe them:
 
-Mods are hosted for free using **GitHub Releases + [`registry.json`](registry.json)**:
+- **Windows:** `%APPDATA%\Trafficity\mods\` (usually `C:\Users\<You>\AppData\Roaming\Trafficity\mods\`)
+- **Linux (Steam Proton):** `~/.local/share/Steam/steamapps/compatdata/5185750/pfx/drive_c/users/steamuser/AppData/Roaming/Trafficity/mods/`
 
-- **Install from CLI:** `npm run install-mod <mod-id-or-zip-url>`
-- **Install from Desktop App:** Switch to the **Community Registry** tab in `npm run app` to browse and 1-click install mods, or paste any `.zip` URL.
-- **Submit Your Own Mod (Anyone Can Contribute):**
-  1. Host your mod `.zip` on a public GitHub Release in your own repo (containing `mod.json`).
-  2. Fork this repo and add your entry to [`registry.json`](registry.json).
-  3. Open a Pull Request (see [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md)).
+You can jump straight to this folder anytime using the **Open Mods Folder** button in the desktop app or inside the `F9` drawer.
 
-Tagging a release (`git tag v1.3.0 && git push --tags`) automatically packages `examples/*` into `.zip` files via [`.github/workflows/release-mods.yml`](.github/workflows/release-mods.yml) and attaches them to the GitHub Release.
+---
 
-## Mod Format & API Documentation
+## After a Steam Game Update
 
-See [`MODDING.md`](MODDING.md) for a guide to writing mods, extending types, and reading the example mods, and [`docs/api.html`](docs/api.html) for the full `TrafficityMods` API reference.
+Steam updates replace Trafficity's `resources/app.asar`, which temporarily disables the mod loader while **keeping all of your mods and `settings.toml` configs intact**.
 
-Create a folder inside `mods/` containing a `mod.json` manifest and an optional ES module `mod.js` and CSS files:
+To re-enable mods after an update:
+1. Close Trafficity.
+2. Open **Trafficity Mod Manager**.
+3. Click **Patch Game** (this refreshes `app.asar.bak` with the new game version and re-applies the mod loader).
+4. Launch Trafficity.
 
-```json
-{
-  "id": "my-mod",
-  "name": "My Mod",
-  "version": "1.0.0",
-  "author": "You",
-  "description": "What this mod does.",
-  "dependencies": [],
-  "optionalDependencies": ["redo-mod"],
-  "entry": "mod.js",
-  "styles": ["style.css"]
-}
-```
+---
 
-- **Full API Reference:** Open [`docs/api.html`](docs/api.html) in a browser (or click **API Docs** in the QtQuick UI).
-- **Per-Mod Unit Testing:** Every mod folder can include a zero-dependency `mod.test.mjs` runnable directly inside its folder:
-  ```bash
-  cd examples/toolbelt-hotkeys-mod
-  node --test
-  ```
-- **Additional Docs:** [`GAME_BINDINGS.md`](GAME_BINDINGS.md), [`ROADMAP.md`](ROADMAP.md), and [`AGENTS.md`](AGENTS.md).
+## Uninstalling (Return to Vanilla)
+
+1. Close Trafficity.
+2. Open **Trafficity Mod Manager** and click **Restore** (reverts `resources/app.asar` from `app.asar.bak`).
+   - *Alternative:* In Steam, right-click **Trafficity → Properties → Installed Files → Verify integrity of game files**.
+3. *(Optional)* To remove all mods and mod configs, delete the `mods/` folder and `mods-config.json` from the Trafficity AppData directory above, then delete the extracted Mod Manager folder.
+
+---
+
+## Troubleshooting & Reporting Bugs
+
+- **Game installed in a custom Steam library:** Set the `TRAFFICITY_GAME_DIR` environment variable to your Trafficity folder (or pass `--game-dir <path>` via CLI).
+- **Garbled / binary symbols after clicking Reload Game:** This happens if `Patch Game` was run while Trafficity was still open. Close Trafficity completely and launch it again.
+- **Game won't start or a mod crashes:**
+  1. Run **Health Check** in the desktop app to verify hooks, manifests, and dependencies.
+  2. Disable recently added mods in the desktop app (or delete their folder from `mods/`).
+  3. To restore vanilla immediately, click **Restore** or verify game files in Steam.
+- **Reporting a bug:** Attach your session log (`mods/logs/latest.log`) and, if the game crashed, the newest `mods/logs/crash-*.log` file.
+
+---
+
+## Included Example Mods
+
+Bundled in `examples/` and synced automatically when patching (user `settings.toml` edits are preserved):
+
+- **`toolbelt-hotkeys-mod`:** Numbered `1`–`9`/`0` toolbelt slot badges and hotkeys, mouse wheel tool cycling + `Ctrl+Scroll` zoom, `Alt+1`/`2`/`3` speed controls, `Q` delete toggle + `Shift+Del` traffic eraser, context-aware `E` property shift, idle right-click pan, `Shift+Right-Click` rectangle delete, drag-and-drop placement, and Mouse Back/Forward Undo & Redo.
+- **`redo-mod`:** Standalone Redo stack (`Ctrl+Y` / `Ctrl+Shift+Z`) with SFX and `"redo"` inter-mod service.
+- **`snap-perf-fix-mod`:** Caches road-snap and placement queries to reduce roundabout and road-snapping lag.
+- **`measuring-grid-mod`:** Togglable world measuring grid (`Alt+G`) calibrated to road spacing (`3u`) and lane width (`20u`), adjustable density (`[` / `]`), and optional grid snapping (`Alt+S`).
+- **`eco-scrubber-mod`:** Custom `"eco-scrubber"` air-purifier tower with 2.5D procedural extrusions, `450u` cyan radius ring, pollution map overlay, clicked building efficiency stats, and configurable settings in `settings.toml`.
+- **`trip-taxes-mod`:** Grants city money when vehicles complete round-trip journeys, scaled by trip category (`commercial`, `industrial`, `acrossMap`, `goodsDelivery`) and trip satisfaction, with an optional income HUD.
+- **`dev-bridge-mod`** *(opt-in developer mod, disabled by default)*: Live console log streaming, remote JS eval, and stdio MCP server for mod developers.
+- **`dev-telemetry-mod`** *(opt-in developer mod, disabled by default)*: Detailed building satisfaction breakdown (`current`, `target`, `velocity`) inside `BuildingViewPanel`.
+
+---
+
+## For Modders & Developers
+
+- **Write & Publish Your Own Mod:** [`MODDING.md`](MODDING.md)
+- **Full `TrafficityMods` API Reference:** [`docs/api.html`](docs/api.html) (or click **API Docs** in the desktop app)
+- **CLI, Building from Source & Contributing:** [`DEVELOPMENT.md`](DEVELOPMENT.md)
+- **Native Game Keybindings:** [`GAME_BINDINGS.md`](GAME_BINDINGS.md)
+- **API Roadmap & Internals:** [`ROADMAP.md`](ROADMAP.md) · [`docs/internals/README.md`](docs/internals/README.md)

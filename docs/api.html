@@ -254,7 +254,7 @@
   <div class="layout">
     <aside>
       <div class="brand">Trafficity Mod Manager</div>
-      <div class="subtitle">API Reference v1.4.3</div>
+      <div class="subtitle">API Reference v1.4.4</div>
       <nav>
         <div class="nav-group">Getting Started</div>
         <ul>
@@ -653,9 +653,29 @@ mods.use("redo")?.redo();</code></pre>
             <td>Builds a dashed PixiJS circle graphic matching Trafficity's native radius rings (<code>{ color, alpha, strokeWidth, dashLength, gapLength }</code>).</td>
           </tr>
           <tr>
+            <td><code>game.getGameState()</code></td>
+            <td><code>TrafficityGameState | null</code></td>
+            <td>Returns the live game state object (<code>saveState</code>, <code>layers</code>, <code>cursorMode</code>, <code>uiMode</code>, <code>isModalDialogOpen</code>) when a city is active.</td>
+          </tr>
+          <tr>
+            <td><code>game.isDarkMode()</code> / <code>game.onThemeChange(handler)</code></td>
+            <td><code>boolean</code> / <code>() =&gt; void</code></td>
+            <td>Reads whether Trafficity's dark mode (<code>html.dark-mode</code>) is active and subscribes to live light/dark theme changes.</td>
+          </tr>
+          <tr>
             <td><code>game.getBuildingDefinition(type)</code> / <code>game.getPollutionConfig()</code></td>
             <td><code>object | null</code> / <code>{ cellSize }</code></td>
-            <td>Looks up any building definition by slug or reads the pollution grid cell size (<code>40</code>).</td>
+            <td>Looks up any building definition by slug or reads the pollution grid cell size (<code>80</code>).</td>
+          </tr>
+          <tr>
+            <td><code>game.getBuildingSatisfaction(buildingId)</code></td>
+            <td><code>object | null</code></td>
+            <td>Returns exact overall satisfaction and factor breakdowns (<code>current</code>, <code>target</code>, <code>velocity</code>) for a placed building.</td>
+          </tr>
+          <tr>
+            <td><code>game.createGraphics()</code></td>
+            <td><code>TrafficityPixiGraphics | null</code></td>
+            <td>Creates a fresh PixiJS <code>Graphics</code> object for world-space overlays (e.g. adding to <code>game.getGameState().layers.pollutionViz</code>).</td>
           </tr>
           <tr>
             <td><code>game.setSelectionRadiusRing(buildingType, options)</code></td>
@@ -668,9 +688,29 @@ mods.use("redo")?.redo();</code></pre>
             <td>Appends a custom description line to the toolbar hover tooltip for <code>buildingType</code>.</td>
           </tr>
           <tr>
-            <td><code>game.onPollutionDiffusion(handler)</code></td>
+            <td><code>game.addBuildingViewPanelSection(provider)</code></td>
             <td><code>() =&gt; void</code></td>
-            <td>Runs <code>handler(pollutionGrid, { saveState, cellSize, getBuildingDefinition })</code> after each pollution diffusion step.</td>
+            <td>Appends custom info lines to the clicked building inspection panel (<code>BuildingViewPanel</code>) and auto-expands the panel height. Returns an unsubscribe function.</td>
+          </tr>
+          <tr>
+            <td><code>game.onPollutionDiffusion(handler)</code> / <code>game.refreshPollutionOverlay()</code></td>
+            <td><code>() =&gt; void</code> / <code>void</code></td>
+            <td>Runs <code>handler(pollutionGrid, { saveState, cellSize, getBuildingDefinition })</code> after each pollution diffusion step, and immediately redraws <code>pollutionOverlayBitmap</code> on demand.</td>
+          </tr>
+          <tr>
+            <td><code>game.getMoney()</code> / <code>game.addMoney(amount, opts?)</code></td>
+            <td><code>number | null</code></td>
+            <td>Reads or modifies city budget (<code>saveState.money</code>), respecting unlimited-money difficulty unless <code>{ force: true }</code> is passed.</td>
+          </tr>
+          <tr>
+            <td><code>game.getAllJourneys(filter?)</code> / <code>game.getJourneyCarType(j)</code></td>
+            <td><code>TrafficityJourneyInfo[]</code> / <code>string | null</code></td>
+            <td>Queries active &amp; completed round-trip journeys (filterable by <code>"commercial"</code>/<code>"shop"</code>, <code>"industrial"</code>/<code>"office"</code>, <code>"acrossMap"</code>, <code>"goodsDelivery"</code>, or resource slugs like <code>"food"</code>, <code>"copper"</code>) and resolves vehicle type (<code>"car"</code>, <code>"truck"</code>, <code>"van"</code>).</td>
+          </tr>
+          <tr>
+            <td><code>game.onJourneyComplete(handler)</code></td>
+            <td><code>() =&gt; void</code></td>
+            <td>Fires whenever a vehicle completes a round-trip journey, passing <code>{ building, vehicleType, resourceType, journeyCategory, roundTripSeconds, satisfaction, saveState }</code>. Returns an unsubscribe function.</td>
           </tr>
           <tr>
             <td><code>game.hookRoadSnap(factory)</code></td>
