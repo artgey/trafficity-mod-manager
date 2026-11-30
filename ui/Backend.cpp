@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QUrl>
 
 Backend::Backend(QObject *parent)
@@ -31,7 +32,13 @@ Backend::Backend(QObject *parent)
         const QString ver = pkgDoc.object().value(QStringLiteral("version")).toString().trimmed();
         if (!ver.isEmpty()) m_modloaderVersion = ver;
     }
+    QSettings appSettings(QStringLiteral("TrafficityModManager"), QStringLiteral("TrafficityModManager"));
+    m_autoUpdateCheckEnabled = appSettings.value(QStringLiteral("autoUpdateCheckEnabled"), false).toBool();
+
     refresh();
+    if (m_autoUpdateCheckEnabled) {
+        checkForUpdate();
+    }
 }
 
 QString Backend::findRepoRoot() const {
@@ -634,6 +641,81 @@ void Backend::fetchRegistry() {
     });
 }
 
+static bool parseSemver(const QString &raw, int &maj, int &min, int &patch, QString &pre) {
+    QString s = raw.trimmed();
+    if (s.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) s.remove(0, 1);
+    const int plusIdx = s.indexOf(QLatin1Char('+'));
+    if (plusIdx >= 0) s = s.left(plusIdx);
+    const int dashIdx = s.indexOf(QLatin1Char('-'));
+    if (dashIdx >= 0) {
+        pre = s.mid(dashIdx + 1);
+        s = s.left(dashIdx);
+    } else {
+        pre.clear();
+    }
+    const QStringList parts = s.split(QLatin1Char('.'));
+    if (parts.isEmpty() || parts.size() > 3) return false;
+    bool ok = false;
+    maj = parts.value(0).toInt(&ok);
+    if (!ok || maj < 0) return false;
+    min = 0;
+    patch = 0;
+    if (parts.size() >= 2) {
+        min = parts.value(1).toInt(&ok);
+        if (!ok || min < 0) return false;
+    }
+    if (parts.size() >= 3) {
+        patch = parts.value(2).toInt(&ok);
+        if (!ok || patch < 0) return false;
+    }
+    return true;
+}
+
+int Backend::compareVersions(const QString &a, const QString &b) {
+    int aMaj = 0, aMin = 0, aPatch = 0;
+    int bMaj = 0, bMin = 0, bPatch = 0;
+    QString aPre, bPre;
+    if (!parseSemver(a, aMaj, aMin, aPatch, aPre) || !parseSemver(b, bMaj, bMin, bPatch, bPre)) {
+        return 0;
+    }
+    if (aMaj != bMaj) return aMaj > bMaj ? 1 : -1;
+    if (aMin != bMin) return aMin > bMin ? 1 : -1;
+    if (aPatch != bPatch) return aPatch > bPatch ? 1 : -1;
+    if (aPre.isEmpty() && bPre.isEmpty()) return 0;
+    if (aPre.isEmpty()) return 1;
+    if (bPre.isEmpty()) return -1;
+    const QStringList aIds = aPre.split(QLatin1Char('.'));
+    const QStringList bIds = bPre.split(QLatin1Char('.'));
+    const int n = qMin(aIds.size(), bIds.size());
+    for (int i = 0; i < n; i++) {
+        bool aOk = false, bOk = false;
+        const int aNum = aIds.at(i).toInt(&aOk);
+        const int bNum = bIds.at(i).toInt(&bOk);
+        if (aOk && bOk) {
+            if (aNum != bNum) return aNum > bNum ? 1 : -1;
+        } else if (aOk != bOk) {
+            return aOk ? -1 : 1;
+        } else {
+            const int cmp = QString::compare(aIds.at(i), bIds.at(i), Qt::CaseSensitive);
+            if (cmp != 0) return cmp > 0 ? 1 : -1;
+        }
+    }
+    if (aIds.size() == bIds.size()) return 0;
+    return aIds.size() > bIds.size() ? 1 : -1;
+}
+
+bool Backend::isModUpdateAvailable(const QString &modId, const QString &registryVersion) const {
+    const QString targetId = modId.trimmed();
+    if (targetId.isEmpty()) return false;
+    for (const QVariant &v : m_mods) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == targetId) {
+            return compareVersions(registryVersion, m.value(QStringLiteral("version")).toString()) > 0;
+        }
+    }
+    return false;
+}
+
 void Backend::installMod(const QString &idOrUrl) {
     const QString target = idOrUrl.trimmed();
     if (m_isBusy || target.isEmpty()) return;
@@ -876,5 +958,90 @@ void Backend::applyHealthFix(const QString &fixAction) {
         });
     } else if (fixAction == QStringLiteral("open-mods")) {
         openModsFolder();
+    }
+}
+
+void Backend::setAutoUpdateCheckEnabled(bool enabled) {
+    if (m_autoUpdateCheckEnabled == enabled) {
+        return;
+    }
+    m_autoUpdateCheckEnabled = enabled;
+    QSettings appSettings(QStringLiteral("TrafficityModManager"), QStringLiteral("TrafficityModManager"));
+    appSettings.setValue(QStringLiteral("autoUpdateCheckEnabled"), enabled);
+    emit updateChanged();
+    if (enabled) {
+        checkForUpdate();
+    }
+}
+
+void Backend::checkForUpdate() {
+    const QString scriptPath = QDir(m_repoRoot).filePath(QStringLiteral("src/updater.mjs"));
+    if (!QFile::exists(scriptPath)) {
+        return;
+    }
+    auto *proc = new QProcess(this);
+    proc->setWorkingDirectory(m_repoRoot);
+    connect(proc, &QProcess::finished, this, [this, proc](int exitCode, QProcess::ExitStatus) {
+        const QByteArray output = proc->readAllStandardOutput();
+        proc->deleteLater();
+        if (exitCode != 0) {
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(output);
+        if (!doc.isObject()) {
+            return;
+        }
+        const QJsonObject obj = doc.object();
+        if (!obj.value(QStringLiteral("ok")).toBool(false)) {
+            return;
+        }
+        m_updateAvailable = obj.value(QStringLiteral("updateAvailable")).toBool(false);
+        m_latestVersion = obj.value(QStringLiteral("latestVersion")).toString();
+        m_updateReleaseUrl = obj.value(QStringLiteral("releaseUrl")).toString();
+        m_updateAssetUrl = obj.value(QStringLiteral("assetUrl")).toString();
+        m_updateSha256 = obj.value(QStringLiteral("sha256")).toString();
+        m_isGitClone = obj.value(QStringLiteral("isGitClone")).toBool(false);
+        emit updateChanged();
+        if (m_updateAvailable) {
+            appendLog(QStringLiteral("Update available: v%1 (current v%2)").arg(m_latestVersion, m_modloaderVersion));
+        } else {
+            appendLog(QStringLiteral("Mod Manager is up to date (v%1).").arg(m_modloaderVersion));
+        }
+    });
+    connect(proc, &QProcess::errorOccurred, this, [proc](QProcess::ProcessError) {
+        proc->deleteLater();
+    });
+    proc->start(QStringLiteral("node"), {scriptPath, QStringLiteral("--check")});
+}
+
+void Backend::applyUpdate() {
+    if (!canApplyUpdate()) {
+        if (m_isGitClone) {
+            appendLog(QStringLiteral("Git clone detected: run `git pull && npm install` to update."));
+        }
+        openUpdateRelease();
+        return;
+    }
+    const QString scriptPath = QDir(m_repoRoot).filePath(QStringLiteral("src/updater.mjs"));
+    if (!QFile::exists(scriptPath)) {
+        openUpdateRelease();
+        return;
+    }
+    const QString pidStr = QString::number(QCoreApplication::applicationPid());
+    if (QProcess::startDetached(QStringLiteral("node"),
+                                {scriptPath, QStringLiteral("--apply"), QStringLiteral("--pid"), pidStr},
+                                m_repoRoot)) {
+        QCoreApplication::quit();
+    } else {
+        appendLog(QStringLiteral("Failed to launch updater; opening release page instead."));
+        openUpdateRelease();
+    }
+}
+
+void Backend::openUpdateRelease() {
+    const QUrl url(m_updateReleaseUrl);
+    if (url.isValid() && url.scheme() == QStringLiteral("https") &&
+        url.host().compare(QStringLiteral("github.com"), Qt::CaseInsensitive) == 0) {
+        QDesktopServices::openUrl(url);
     }
 }

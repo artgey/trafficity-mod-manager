@@ -72,6 +72,26 @@ static int runSelfTest(int argc, char *argv[]) {
         qWarning("Self-test failed: removeMod did not remove fork");
         return 6;
     }
+
+    // Semver & mod update detection checks
+    if (Backend::compareVersions(QStringLiteral("1.1.0"), QStringLiteral("1.0.0")) <= 0 ||
+        Backend::compareVersions(QStringLiteral("v1.10.0"), QStringLiteral("1.2.0")) <= 0 ||
+        Backend::compareVersions(QStringLiteral("1.0.0"), QStringLiteral("1.0.0-beta.1")) <= 0 ||
+        Backend::compareVersions(QStringLiteral("1.0.0-beta.10"), QStringLiteral("1.0.0-beta.2")) <= 0 ||
+        Backend::compareVersions(QStringLiteral("1.0.0"), QStringLiteral("1.1.0")) >= 0 ||
+        Backend::compareVersions(QStringLiteral("1.0.0"), QStringLiteral("v1.0.0+build1")) != 0 ||
+        Backend::compareVersions(QStringLiteral("dev"), QStringLiteral("1.0.0")) != 0) {
+        qWarning("Self-test failed: compareVersions edge cases");
+        return 7;
+    }
+    if (!backend.isModUpdateAvailable(QStringLiteral("self-mod"), QStringLiteral("1.1.0")) ||
+        backend.isModUpdateAvailable(QStringLiteral("self-mod"), QStringLiteral("1.0.0")) ||
+        backend.isModUpdateAvailable(QStringLiteral("self-mod"), QStringLiteral("0.9.0")) ||
+        backend.isModUpdateAvailable(QStringLiteral("nonexistent-mod"), QStringLiteral("2.0.0"))) {
+        qWarning("Self-test failed: isModUpdateAvailable check");
+        return 8;
+    }
+
     qInfo("Backend self-test passed.");
     return 0;
 }
