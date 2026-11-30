@@ -163,6 +163,14 @@ jobs:
         with:
           path: artifacts
 
+      - name: Generate checksums.txt for portable bundles
+        run: |
+          (
+            cd artifacts
+            sha256sum linux-bundle/* windows-bundle/* | sed 's|  .*/|  |' > checksums.txt
+            cat checksums.txt
+          )
+
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -170,5 +178,6 @@ jobs:
             artifacts/dist-zips/*.zip
             artifacts/linux-bundle/*
             artifacts/windows-bundle/*
+            artifacts/checksums.txt
             registry.json
           generate_release_notes: true
